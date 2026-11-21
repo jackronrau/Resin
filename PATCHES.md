@@ -11,5 +11,7 @@ known conflict points.
 | `scripts/af-verify.sh` | — | af verification entry point (new file) | R0 |
 | `internal/api/ext_hook.go` | `SetExtensionRoutes` | extension route hook (new file) | R1 |
 | `internal/api/server.go` | `NewServerWithAddress` | one-line `applyExtensionRoutes` call before the authenticated middleware | R1 |
+| `cmd/resin/app_runtime.go` | `resinApp.ext`, `newResinApp`, `buildNetworkServers`, `shutdown` | wire the extension runtime into startup, failure cleanup, and shutdown | R1 |
+| `cmd/resin/main_restart_integration_test.go` | extension startup and restart tests | verify configuration routing, persistence, and startup failure cleanup | R1 |
 
 Upstream base: v1.4.1 (`8e9f74e`).
