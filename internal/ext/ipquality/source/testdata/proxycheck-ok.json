@@ -1,0 +1,13 @@
+{
+  "status": "ok",
+  "192.0.2.42": {
+    "asn": "AS64512",
+    "provider": "Example Wireless",
+    "organisation": "Example Wireless Network",
+    "country": "United States",
+    "isocode": "US",
+    "proxy": "no",
+    "type": "Wireless",
+    "risk": 0
+  }
+}

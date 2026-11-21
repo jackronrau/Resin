@@ -1,0 +1,12 @@
+{
+  "status": "success",
+  "query": "192.0.2.42",
+  "countryCode": "DE",
+  "isp": "Example Transit",
+  "org": "Example Hosting",
+  "as": "AS64513 Example Network",
+  "asname": "EXAMPLE-NET",
+  "mobile": false,
+  "proxy": false,
+  "hosting": true
+}

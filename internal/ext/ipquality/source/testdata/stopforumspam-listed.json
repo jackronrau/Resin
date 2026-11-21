@@ -1,0 +1,10 @@
+{
+  "success": 1,
+  "ip": {
+    "value": "192.0.2.42",
+    "lastseen": "2025-01-10 09:42:21",
+    "frequency": 17,
+    "appears": 1,
+    "confidence": 79.62
+  }
+}
