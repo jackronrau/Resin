@@ -27,6 +27,9 @@
   - 迁移：`internal/ext/extstate/migrations/*.sql`，**使用独立的迁移版本表 `ext_schema_migrations`**，写入 `state.db`。
     禁止向 `internal/state/migrations/state|cache` 添加文件（会与上游编号冲突，且 golang-migrate 会跳过"旧"版本）。
     可复用 `internal/state/migrate.go` 的 `migrateSQLiteDB(db, fsPath, migrationsTable, preHook)` 模式（同包外需复制或导出一个小包装）。
+  - **扩展迁移编号预分配**（R2 与 R4 并行开发，且 golang-migrate 会静默跳过低于当前版本的新文件）：
+    `000001_ext_config`（R1）、`000002_ip_quality`（R2）、`000003_pinned_ports`（R4）。之后的需求从 `000004` 起，按需求编号顺序分配并先写入本节。
+    R2 与 R4 都合入之前，不得在任何长期保留的数据库上部署扩展（调试一律使用快照的新副本）。
   - WebUI：`webui/src/features/ext*/`，路由与菜单的接入点最小化。
 - **核心代码触点**（上游文件的修改）必须：
   1. 尽量是一行级"钩子调用"或接口注入；
