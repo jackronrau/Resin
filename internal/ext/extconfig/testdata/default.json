@@ -1,0 +1,39 @@
+{
+  "public_host": "",
+  "pinport_port_start": 20000,
+  "pinport_port_end": 20999,
+  "pinport_exclude_from_pool": true,
+  "pinport_egress_probe_interval": "5m0s",
+  "pinport_client_allowlist": [],
+  "ipquality_workers": 4,
+  "ipquality_sources": {
+    "dnsbl": {
+      "enabled": true,
+      "min_interval": "1s"
+    },
+    "ip2location": {
+      "enabled": true,
+      "min_interval": "1s"
+    },
+    "ip_api": {
+      "enabled": true,
+      "min_interval": "1.5s"
+    },
+    "proxycheck": {
+      "enabled": true,
+      "min_interval": "1s"
+    },
+    "rdap": {
+      "enabled": true,
+      "min_interval": "1s"
+    },
+    "scamalytics": {
+      "enabled": true,
+      "min_interval": "10s"
+    },
+    "stopforumspam": {
+      "enabled": true,
+      "min_interval": "1s"
+    }
+  }
+}
