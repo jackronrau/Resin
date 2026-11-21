@@ -156,6 +156,7 @@ func NewServerWithAddress(
 		authed.Handle("GET /api/v1/metrics/snapshots/node-latency-distribution", HandleSnapshotNodeLatencyDistribution(metricsManager))
 	}
 
+	applyExtensionRoutes(authed)
 	limitedAuthed := RequestBodyLimitMiddleware(apiMaxBodyBytes, authed)
 	mux.Handle("/api/", AuthMiddleware(adminToken, limitedAuthed))
 	registerEmbeddedWebUI(mux)
