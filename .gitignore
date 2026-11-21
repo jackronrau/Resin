@@ -10,3 +10,6 @@ PublishToRegistry.sh
 .claude/
 .omc/
 .local/
+
+# local Resin data snapshots (contain secrets; never commit)
+/snapshot-*/

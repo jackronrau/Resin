@@ -1,0 +1,84 @@
+# agent-flow configuration. Roles map to any agent kind Herdr supports
+# (run `herdr agent start --help` for the list).
+
+[af]
+base_branch = "master"
+max_parallel = 4          # tasks in progress plus requirements being planned (host: 8 cores, 5 GB RAM)
+max_fix_rounds = 3        # failed verify/review rounds before a human is asked
+agent_timeout_s = 3600    # one agent turn
+verify_timeout_s = 900    # one verify command
+breaker_errors = 3        # driver errors (Herdr, git, bd) within the window that pause everything
+breaker_window_s = 900    # 0 errors disables the breaker
+prompt_receipt_s = 15     # seconds to wait for an agent to take a prompt before re-sending once
+compact_every_s = 21600   # compact the beads store every six hours; 0 disables
+
+[budget]
+slow_command_s = 120     # commands taking at least this long are slow
+
+[server]
+enabled = true           # check and start the shared Dolt server before driver ticks
+host = "127.0.0.1"
+port = 4793
+data_dir = "~/.local/share/af/dolt"
+# dolt_bin = "dolt"     # default: dolt on PATH, then ~/.local/bin/dolt
+
+[plan]
+gate = "auto"             # auto: ask only on open questions or high risk; always: approve every plan
+review = "always"   # always: an independent agent reviews every plan before tasks exist; off: skip
+max_review_rounds = 4   # plan review rounds while BLOCKING findings keep falling
+
+[review]
+whole = true   # review a requirement of two or more tasks as a whole before it lands
+
+# [triage]
+# auto = true             # try to resolve process problems before asking a person
+# max = 2                 # maximum automatic triage attempts
+
+[merge]
+auto = true               # merge an accepted requirement into base_branch without asking
+approved_high_risk_auto = true  # a person-approved high-risk plan may merge after acceptance
+high_risk_paths = [       # upstream core: changes here always wait for a person
+  "internal/state/migrations/state/**",
+  "internal/state/migrations/cache/**",
+  "internal/proxy/**",
+  "internal/routing/**",
+  "internal/topology/**",
+  "go.mod",
+  "go.sum",
+]
+full_test = ["bash scripts/af-verify.sh full"]   # commands run on the integrated result before it may merge
+
+# [usage]
+# claude_logs = "~/.claude/projects/*/*.jsonl"
+# codex_logs = "~/.codex/sessions/**/*.jsonl"
+
+[roles.planner]
+kind = "claude"
+args = ["--dangerously-skip-permissions"]
+
+[roles.plan_reviewer]     # must differ from the planner
+kind = "codex"
+args = ["--dangerously-bypass-approvals-and-sandbox"]
+
+[roles.implementer]
+kind = "codex"
+args = ["--dangerously-bypass-approvals-and-sandbox"]
+
+[roles.reviewer]          # must differ from the implementer
+kind = "claude"
+args = ["--dangerously-skip-permissions"]
+
+# [roles.final_reviewer]  # reviews a whole requirement; defaults to roles.reviewer
+# [roles.triage]          # handles process problems; defaults to roles.planner
+
+# Dialogs the driver may answer by itself when an agent starts.
+# Anything else that blocks an agent goes to the inbox.
+# `match` is a substring of the dialog; `keys` are sent in order. Be specific:
+# the default choice differs between agents.
+[[startup_dialogs]]            # Codex: "Trust and continue" is preselected
+match = "1. Trust and continue"
+keys = ["enter"]
+
+[[startup_dialogs]]            # Claude Code: "No, exit" is preselected
+match = "Yes, I trust this folder"
+keys = ["down", "enter"]
