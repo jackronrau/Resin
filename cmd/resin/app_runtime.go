@@ -16,6 +16,7 @@ import (
 	"github.com/Resinat/Resin/internal/api"
 	"github.com/Resinat/Resin/internal/buildinfo"
 	"github.com/Resinat/Resin/internal/config"
+	"github.com/Resinat/Resin/internal/ext/extruntime"
 	"github.com/Resinat/Resin/internal/geoip"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/netutil"
@@ -41,6 +42,7 @@ type resinApp struct {
 	requestlogSvc   *requestlog.Service
 	endpointManager *endpointRuntimeManager
 	transportPool   *proxy.OutboundTransportPool
+	ext             *extruntime.Runtime
 }
 
 func run() error {
@@ -115,6 +117,7 @@ func newResinApp(envCfg *config.EnvConfig, engine *state.StateEngine) (*resinApp
 		return nil, err
 	}
 	if err := app.buildNetworkServers(engine); err != nil {
+		app.shutdown(context.Background())
 		return nil, err
 	}
 
@@ -384,6 +387,12 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		MatcherRuntime: a.accountMatcher,
 	}
 
+	extRT, err := extruntime.Start(a.envCfg.StateDir)
+	if err != nil {
+		return fmt.Errorf("extension runtime: %w", err)
+	}
+	a.ext = extRT
+
 	apiSrv := api.NewServerWithAddress(
 		a.envCfg.ListenAddress,
 		a.envCfg.ResinPort,
@@ -460,10 +469,12 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 	cpService.EndpointRuntime = endpointManager
 	defaultEndpoint := service.NewDefaultEndpoint(a.envCfg.ResinPort)
 	if err := endpointManager.ApplyEndpoint(defaultEndpoint); err != nil {
+		_ = a.ext.Close()
 		return fmt.Errorf("default endpoint listen: %w", err)
 	}
 	if err := restorePersistedEndpoints(engine, endpointManager); err != nil {
 		endpointManager.RemoveEndpoint(service.DefaultEndpointID)
+		_ = a.ext.Close()
 		return fmt.Errorf("load endpoints: %w", err)
 	}
 	a.endpointManager = endpointManager
@@ -601,4 +612,7 @@ func (a *resinApp) shutdown(ctx context.Context) {
 
 	a.flushWorker.Stop() // final cache flush before DB close
 	log.Println("Server stopped")
+	if err := a.ext.Close(); err != nil {
+		log.Printf("Extension runtime close error: %v", err)
+	}
 }

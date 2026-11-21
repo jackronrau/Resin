@@ -1,14 +1,24 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Resinat/Resin/internal/config"
+	"github.com/Resinat/Resin/internal/ext/extconfig"
+	"github.com/Resinat/Resin/internal/ext/extruntime"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/node"
@@ -452,5 +462,195 @@ func TestBootstrapRestart_RecoversObservabilityPersistence(t *testing.T) {
 	}
 	if _, ok := metricsMgr2.LeasesRing().Latest(); ok {
 		t.Fatal("realtime leases ring should not be recovered after restart")
+	}
+}
+
+func TestResinAppMountsExtConfig(t *testing.T) {
+	envCfg := newExtStartupEnv(t)
+	baseline := extruntime.OpenHandles()
+	want := extconfig.Default()
+
+	if !t.Run("first startup", func(t *testing.T) {
+		app := startExtTestApp(t, envCfg)
+		handler := app.endpointManager.apiHandler
+		response := extConfigRequest(handler, http.MethodGet, envCfg.AdminToken, "")
+		assertExtConfigResponse(t, response, want)
+
+		response = extConfigRequest(handler, http.MethodGet, "", "")
+		if response.Code != http.StatusUnauthorized {
+			t.Errorf("GET without token returned %d, want 401, body = %s", response.Code, response.Body)
+		}
+
+		want.PublicHost = "example.test"
+		response = extConfigRequest(handler, http.MethodPatch, envCfg.AdminToken, `{"public_host":"example.test"}`)
+		assertExtConfigResponse(t, response, want)
+	}) {
+		return
+	}
+	if got := extruntime.OpenHandles(); got != baseline {
+		t.Fatalf("OpenHandles after first shutdown = %d, want %d", got, baseline)
+	}
+
+	t.Run("restart", func(t *testing.T) {
+		app := startExtTestApp(t, envCfg)
+		response := extConfigRequest(app.endpointManager.apiHandler, http.MethodGet, envCfg.AdminToken, "")
+		assertExtConfigResponse(t, response, want)
+	})
+	if got := extruntime.OpenHandles(); got != baseline {
+		t.Errorf("OpenHandles after second shutdown = %d, want %d", got, baseline)
+	}
+	assertExtStartupMigration(t, openExtTestStateReadOnly(t, envCfg.StateDir), "schema_migrations", 10)
+}
+
+func TestResinAppStartupFailureClosesExtDB(t *testing.T) {
+	envCfg := newExtStartupEnv(t)
+	baseline := extruntime.OpenHandles()
+	listener, port := reserveExtTestPort(t)
+	t.Cleanup(func() {
+		if err := listener.Close(); err != nil {
+			t.Errorf("close occupied port: %v", err)
+		}
+	})
+	envCfg.ResinPort = port
+
+	engine := bootstrapExtTestPersistence(t, envCfg)
+	writeExtTestGeoIPFixture(t, envCfg.CacheDir)
+	app, err := newResinApp(envCfg, engine)
+	if app != nil {
+		t.Cleanup(func() { app.shutdown(context.Background()) })
+	}
+	if err == nil || !strings.Contains(err.Error(), "default endpoint listen") {
+		t.Fatalf("newResinApp error = %v, want default endpoint listen error", err)
+	}
+
+	db := openExtTestStateReadOnly(t, envCfg.StateDir)
+	assertExtStartupMigration(t, db, "ext_schema_migrations", 1)
+	assertExtStartupMigration(t, db, "schema_migrations", 10)
+	if got := extruntime.OpenHandles(); got != baseline {
+		t.Errorf("OpenHandles after startup failure = %d, want %d", got, baseline)
+	}
+}
+
+func newExtStartupEnv(t *testing.T) *config.EnvConfig {
+	t.Helper()
+	root := t.TempDir()
+	envCfg := newDefaultPlatformEnvConfig()
+	envCfg.StateDir = filepath.Join(root, "state")
+	envCfg.CacheDir = filepath.Join(root, "cache")
+	envCfg.LogDir = filepath.Join(root, "logs")
+	envCfg.ListenAddress = "127.0.0.1"
+	envCfg.AdminToken = "test-admin-token"
+	envCfg.APIMaxBodyBytes = 1 << 20
+	envCfg.GeoIPUpdateSchedule = "0 0 29 2 *"
+	return envCfg
+}
+
+func writeExtTestGeoIPFixture(t *testing.T, cacheDir string) {
+	t.Helper()
+	// Use the default filename from geoip.NewService. Writing it keeps the mtime fresh.
+	path := filepath.Join(cacheDir, "country.mmdb")
+	if err := os.WriteFile(path, []byte("offline GeoIP fixture"), 0o600); err != nil {
+		t.Fatalf("write GeoIP fixture: %v", err)
+	}
+}
+
+func reserveExtTestPort(t *testing.T) (net.Listener, int) {
+	t.Helper()
+	for range 10 {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("reserve loopback port: %v", err)
+		}
+		port := listener.Addr().(*net.TCPAddr).Port
+		if port != 0 && port != 2260 && port != 2261 {
+			return listener, port
+		}
+		if err := listener.Close(); err != nil {
+			t.Fatalf("close unsuitable loopback port %d: %v", port, err)
+		}
+	}
+	t.Fatal("could not reserve a loopback port other than 0, 2260, or 2261")
+	return nil, 0
+}
+
+func bootstrapExtTestPersistence(t *testing.T, envCfg *config.EnvConfig) *state.StateEngine {
+	t.Helper()
+	engine, closer, err := state.PersistenceBootstrap(envCfg.StateDir, envCfg.CacheDir)
+	if err != nil {
+		t.Fatalf("PersistenceBootstrap: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := closer.Close(); err != nil {
+			t.Errorf("close persistence: %v", err)
+		}
+	})
+	return engine
+}
+
+func startExtTestApp(t *testing.T, envCfg *config.EnvConfig) *resinApp {
+	t.Helper()
+	engine := bootstrapExtTestPersistence(t, envCfg)
+	writeExtTestGeoIPFixture(t, envCfg.CacheDir)
+	listener, port := reserveExtTestPort(t)
+	envCfg.ResinPort = port
+	if err := listener.Close(); err != nil {
+		t.Fatalf("release reserved loopback port: %v", err)
+	}
+	app, err := newResinApp(envCfg, engine)
+	if err != nil {
+		t.Fatalf("newResinApp: %v", err)
+	}
+	t.Cleanup(func() { app.shutdown(context.Background()) })
+	return app
+}
+
+func extConfigRequest(handler http.Handler, method, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, "/api/v1/ext/config", strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func assertExtConfigResponse(t *testing.T, response *httptest.ResponseRecorder, want *extconfig.Config) {
+	t.Helper()
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body = %s", response.Code, response.Body)
+	}
+	var got extconfig.Config
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode extension configuration: %v", err)
+	}
+	if !reflect.DeepEqual(&got, want) {
+		t.Errorf("extension configuration = %+v, want %+v", got, *want)
+	}
+}
+
+func openExtTestStateReadOnly(t *testing.T, stateDir string) *sql.DB {
+	t.Helper()
+	dsn := url.URL{Scheme: "file", Path: filepath.Join(stateDir, "state.db"), RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		t.Fatalf("open state.db read-only: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close read-only state.db: %v", err)
+		}
+	})
+	return db
+}
+
+func assertExtStartupMigration(t *testing.T, db *sql.DB, table string, want int) {
+	t.Helper()
+	var version int
+	var dirty bool
+	if err := db.QueryRow("SELECT version, dirty FROM "+table).Scan(&version, &dirty); err != nil {
+		t.Fatalf("read %s: %v", table, err)
+	}
+	if version != want || dirty {
+		t.Errorf("%s has version=%d dirty=%t, want version=%d dirty=false", table, version, dirty, want)
 	}
 }
