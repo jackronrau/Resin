@@ -7,8 +7,10 @@ it records every agreed decision for the fork's extensions.
 - Put new code under `internal/ext/`, `cmd/resin/ctl*.go` and `webui/src/features/ext*/`.
 - Keep changes to upstream files minimal (hook calls or injected interfaces) and record
   each one in `PATCHES.md` in the same change.
-- Extension tables live in `state.db` with their own migration table `ext_schema_migrations`.
-  Never add files to `internal/state/migrations/state` or `internal/state/migrations/cache`.
+- Extension tables live in `state.db`. Each extension module has its own migration directory
+  and version table (`ext_schema_migrations` for extstate, `ext_ipquality_schema_migrations`,
+  `ext_pinport_schema_migrations`); see doc/ext-design.md section 2. Never add files to
+  `internal/state/migrations/state` or `internal/state/migrations/cache`.
 - Do not add Go module dependencies: tests run with `GOPROXY=off`.
 - Tests must not reach the internet. Use `testdata/` samples and `httptest` servers.
 
