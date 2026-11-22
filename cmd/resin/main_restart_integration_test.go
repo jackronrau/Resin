@@ -19,6 +19,7 @@ import (
 	"github.com/Resinat/Resin/internal/config"
 	"github.com/Resinat/Resin/internal/ext/extconfig"
 	"github.com/Resinat/Resin/internal/ext/extruntime"
+	"github.com/Resinat/Resin/internal/ext/ipquality/wiring/testsupport"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/node"
@@ -463,6 +464,103 @@ func TestBootstrapRestart_RecoversObservabilityPersistence(t *testing.T) {
 	if _, ok := metricsMgr2.LeasesRing().Latest(); ok {
 		t.Fatal("realtime leases ring should not be recovered after restart")
 	}
+}
+
+func TestBootstrapRestart_IPQualityChain(t *testing.T) {
+	envCfg := newExtStartupEnv(t)
+	envCfg.ProbeTimeout = time.Second
+	fakeProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(fakeProxy.Close)
+
+	const subID = "sub-ip-quality"
+	egressIP := netip.MustParseAddr("203.0.113.9")
+	content := fakeProxy.URL
+	nodes, err := subscription.ParseGeneralSubscription([]byte(content))
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("parse local proxy subscription: got %d nodes, error %v", len(nodes), err)
+	}
+	parsed := nodes[0]
+	hash := node.HashFromRawOptions(parsed.RawOptions)
+
+	if !t.Run("seed persistence", func(t *testing.T) {
+		engine := bootstrapExtTestPersistence(t, envCfg)
+		now := time.Now().UnixNano()
+		if err := engine.UpsertSubscription(model.Subscription{
+			ID:               subID,
+			Name:             "IP Quality",
+			SourceType:       subscription.SourceTypeLocal,
+			Content:          content,
+			Enabled:          true,
+			UpdateIntervalNs: int64(time.Hour),
+			CreatedAtNs:      now,
+			UpdatedAtNs:      now,
+		}); err != nil {
+			t.Fatalf("persist local subscription: %v", err)
+		}
+		runtimeCfg := config.NewDefaultRuntimeConfig()
+		runtimeCfg.MaxConsecutiveFailures = 100
+		runtimeCfg.MaxLatencyTestInterval = config.Duration(time.Hour)
+		runtimeCfg.MaxAuthorityLatencyTestInterval = config.Duration(time.Hour)
+		runtimeCfg.MaxEgressTestInterval = config.Duration(time.Hour)
+		runtimeCfg.LatencyTestURL = fakeProxy.URL
+		if err := engine.SaveSystemConfig(runtimeCfg, 1, now); err != nil {
+			t.Fatalf("persist probe settings: %v", err)
+		}
+		if err := engine.FlushTx(state.FlushOps{
+			UpsertNodesStatic: []model.NodeStatic{{
+				Hash: hash.Hex(), RawOptions: parsed.RawOptions, CreatedAtNs: now,
+			}},
+			UpsertSubscriptionNodes: []model.SubscriptionNode{{
+				SubscriptionID: subID, NodeHash: hash.Hex(), Tags: []string{parsed.Tag},
+			}},
+			UpsertNodesDynamic: []model.NodeDynamic{{
+				Hash:                               hash.Hex(),
+				EgressIP:                           egressIP.String(),
+				EgressUpdatedAtNs:                  now,
+				LastEgressUpdateAttemptNs:          now,
+				LastLatencyProbeAttemptNs:          now,
+				LastAuthorityLatencyProbeAttemptNs: now,
+			}},
+		}); err != nil {
+			t.Fatalf("persist node state: %v", err)
+		}
+	}) {
+		return
+	}
+
+	engine := bootstrapExtTestPersistence(t, envCfg)
+	const country = "us"
+	opts, firstCheck := testsupport.ChainOptions(t, envCfg.CacheDir, egressIP, country)
+	listener, port := reserveExtTestPort(t)
+	envCfg.ResinPort = port
+	if err := listener.Close(); err != nil {
+		t.Fatalf("release reserved loopback port: %v", err)
+	}
+
+	// Bound the check from before boot so periodic reconciliation cannot satisfy it.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	app, err := newResinAppWithIPQualityOptions(envCfg, engine, opts)
+	if err != nil {
+		t.Fatalf("restart Resin: %v", err)
+	}
+	t.Cleanup(func() { testsupport.ShutdownAndCheckWorkers(t, app.shutdown) })
+
+	select {
+	case got := <-firstCheck:
+		// A worker only reaches the trace after taking a job for a healthy node
+		// whose outbound was initialized during bootstrap.
+		if got != hash {
+			t.Fatalf("startup scan checked node %s, want %s", got.Hex(), hash.Hex())
+		}
+	case <-ctx.Done():
+		t.Fatalf("startup scan did not start a check for %s: %v", egressIP, ctx.Err())
+	}
+
+	db := openExtTestStateReadOnly(t, envCfg.StateDir)
+	testsupport.CheckPersistedQuality(t, ctx, db, egressIP, country)
 }
 
 func TestResinAppMountsExtConfig(t *testing.T) {
