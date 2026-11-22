@@ -1,0 +1,20 @@
+{
+  "rdapConformance": ["rdap_level_0"],
+  "objectClassName": "ip network",
+  "startAddress": "192.0.2.0",
+  "endAddress": "192.0.2.255",
+  "ipVersion": "v4",
+  "entities": [
+    {
+      "objectClassName": "entity",
+      "vcardArray": [
+        "vcard",
+        [
+          ["version", {}, "text", "4.0"],
+          ["fn", {}, "text", "Example Network"],
+          ["adr", {"cc": "DE"}, "text", ["", "", "", "Berlin", "", "", "Deutschland"]]
+        ]
+      ]
+    }
+  ]
+}

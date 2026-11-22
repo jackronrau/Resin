@@ -1,0 +1,8 @@
+{
+  "Status": 0,
+  "Answer": [
+    {"type": 5, "TTL": 60, "data": "listing.example."},
+    {"type": 1, "TTL": 60, "data": "127.0.0.2"},
+    {"type": 1, "TTL": 60, "data": "127.3.0.4"}
+  ]
+}

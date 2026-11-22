@@ -1,0 +1,6 @@
+{
+  "Status": 3,
+  "Authority": [
+    {"type": 6, "TTL": 60, "data": "ns.example. dns.example. 1 60 60 60 60"}
+  ]
+}
