@@ -1,4 +1,6 @@
 import { apiRequest } from "../../lib/api-client";
+import { buildNodeListParams } from "../extQuality/nodeQualityState";
+import type { NodeQualityFields } from "../extQuality/types";
 import type {
   EgressProbeResult,
   LatencyProbeResult,
@@ -9,7 +11,7 @@ import type {
 
 const basePath = "/api/v1/nodes";
 
-type ApiNodeSummary = Omit<NodeSummary, "tags"> & {
+type ApiNodeSummary = Omit<NodeSummary, "tags" | keyof NodeQualityFields> & Partial<NodeQualityFields> & {
   tags?: NodeSummary["tags"] | null;
   enabled?: boolean | null;
   display_tag?: string | null;
@@ -37,6 +39,10 @@ function normalizeNode(raw: ApiNodeSummary): NodeSummary {
     last_error: raw.last_error || "",
     circuit_open_since: raw.circuit_open_since || "",
     egress_ip: raw.egress_ip || "",
+    quality_score: raw.quality_score ?? null,
+    quality_usage: raw.quality_usage ?? null,
+    quality_native: raw.quality_native ?? null,
+    quality_usage_disputed: raw.quality_usage_disputed ?? null,
     region: raw.region || "",
     last_egress_update: raw.last_egress_update || "",
     last_latency_probe_attempt: raw.last_latency_probe_attempt || "",
@@ -56,8 +62,6 @@ export async function listNodes(filters: NodeListQuery): Promise<PageResponse<No
   const query = new URLSearchParams({
     limit: String(filters.limit ?? 50),
     offset: String(filters.offset ?? 0),
-    sort_by: filters.sort_by || "tag",
-    sort_order: filters.sort_order || "asc",
   });
 
   const appendIfNotEmpty = (key: string, value?: string) => {
@@ -88,7 +92,11 @@ export async function listNodes(filters: NodeListQuery): Promise<PageResponse<No
     query.set("enabled", String(filters.enabled));
   }
 
-  const data = await apiRequest<PageResponse<ApiNodeSummary>>(`${basePath}?${query.toString()}`);
+  const params = buildNodeListParams(query, filters.quality ?? {}, {
+    sortBy: filters.sort_by || undefined,
+    sortOrder: filters.sort_order || undefined,
+  });
+  const data = await apiRequest<PageResponse<ApiNodeSummary>>(`${basePath}?${params.toString()}`);
   return {
     ...data,
     items: data.items.map(normalizeNode),

@@ -13,7 +13,7 @@ export type NodeQualitySort = {
   sort_order: "asc" | "desc";
 };
 
-function isQualitySort(value: string | null): value is NodeQualitySort["sort_by"] {
+export function isQualitySort(value: string | null): value is NodeQualitySort["sort_by"] {
   return value === "quality_score" || value === "quality_usage" || value === "quality_native";
 }
 

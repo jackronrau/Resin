@@ -24,5 +24,8 @@ known conflict points.
 | `webui/package-lock.json` | npm lockfile | lock Vitest and its dependencies | R3 |
 | `webui/tsconfig.app.json` | compilerOptions.types | enable Node types for the web verification tests | R3 |
 | `webui/src/i18n/translations.ts` | `EXACT_ZH_TO_EN` | include IP quality translations in both locales while preserving upstream entries | R3 |
+| `webui/src/features/nodes/NodesPage.tsx` | `NodesPage`, `applyQualityFilters`, `resetFilters`, `changeSort` | attach the IP quality columns, filters, and sort state to the node list | R3 |
+| `webui/src/features/nodes/api.ts` | `listNodes`, `normalizeNode` | send quality query parameters and normalize nullable quality fields | R3 |
+| `webui/src/features/nodes/types.ts` | `NodeSortBy`, `NodeSummary`, `NodeListQuery` | expose quality sort, response, and query types | R3 |
 
 Upstream base: v1.4.1 (`8e9f74e`).

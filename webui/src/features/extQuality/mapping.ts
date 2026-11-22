@@ -34,7 +34,7 @@ function scoreTier(score: number | null): ScoreTier {
   return "low";
 }
 
-function usageKey(usage: QualityUsage | null): LabelKey {
+export function usageKey(usage: QualityUsage | null): LabelKey {
   return usage === null ? "未知" : usageKeys[usage];
 }
 
