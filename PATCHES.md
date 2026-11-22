@@ -16,5 +16,7 @@ known conflict points.
 | `internal/topology/pool.go` | `GlobalNodePool`, `SetOnEgressIPChanged` | register an optional egress IP change observer | R2 |
 | `internal/topology/feedback.go` | `applyFeedback` | notify the observer of valid egress IP changes after releasing the node map lock | R2 |
 | `internal/api/handler_node.go` | `SetNodeListExtension`, `HandleListNodes` | inject an optional node list extension with access to upstream sorting | R2 |
+| `cmd/resin/app_runtime.go` | `newResinApp`, `initTopologyRuntime`, `buildNetworkServers`, `startBackgroundServices`, `shutdown` | attach the IP quality runtime and test options to startup and shutdown | R2 |
+| `cmd/resin/main.go` | `newGeoIPService` | inject the GeoIP database opener for IP quality integration tests | R2 |
 
 Upstream base: v1.4.1 (`8e9f74e`).

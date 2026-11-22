@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/Resinat/Resin/internal/config"
 )
 
 func load(db *sql.DB) (*Config, error) {
@@ -32,6 +34,13 @@ func load(db *sql.DB) (*Config, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// Older versions allowed rates above the Scamalytics cap. Keep those
+	// configurations loadable while enforcing the cap as soon as they load.
+	scamalytics := cfg.IPQualitySources[SourceScamalytics]
+	if interval := scamalytics.MinInterval.Std(); interval >= 0 && interval < scamalyticsMinInterval {
+		scamalytics.MinInterval = config.Duration(scamalyticsMinInterval)
+		cfg.IPQualitySources[SourceScamalytics] = scamalytics
 	}
 	return cfg, nil
 }

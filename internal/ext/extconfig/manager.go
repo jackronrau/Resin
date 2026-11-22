@@ -41,6 +41,11 @@ func (m *Manager) Snapshot() *Config {
 	return m.current.Load().Clone()
 }
 
+// StateDB returns the shared extension database. Its owner is responsible for closing it.
+func (m *Manager) StateDB() *sql.DB {
+	return m.db
+}
+
 // Patch persists and publishes a configuration update.
 func (m *Manager) Patch(raw []byte) (*Config, error) {
 	m.patchMu.Lock()

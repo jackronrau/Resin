@@ -16,7 +16,7 @@ import (
 	"github.com/Resinat/Resin/internal/api"
 	"github.com/Resinat/Resin/internal/buildinfo"
 	"github.com/Resinat/Resin/internal/config"
-	"github.com/Resinat/Resin/internal/ext/extruntime"
+	"github.com/Resinat/Resin/internal/ext/ipquality/wiring"
 	"github.com/Resinat/Resin/internal/geoip"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/netutil"
@@ -42,7 +42,7 @@ type resinApp struct {
 	requestlogSvc   *requestlog.Service
 	endpointManager *endpointRuntimeManager
 	transportPool   *proxy.OutboundTransportPool
-	ext             *extruntime.Runtime
+	ext             *wiring.Runtime
 }
 
 func run() error {
@@ -94,6 +94,10 @@ func loadDotenvFile(path string) error {
 }
 
 func newResinApp(envCfg *config.EnvConfig, engine *state.StateEngine) (*resinApp, error) {
+	return newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{})
+}
+
+func newResinAppWithIPQualityOptions(envCfg *config.EnvConfig, engine *state.StateEngine, qualityOpts wiring.Options) (*resinApp, error) {
 	app := &resinApp{
 		envCfg:     envCfg,
 		runtimeCfg: &atomic.Pointer[config.RuntimeConfig]{},
@@ -104,7 +108,7 @@ func newResinApp(envCfg *config.EnvConfig, engine *state.StateEngine) (*resinApp
 	}
 	app.accountMatcher = buildAccountMatcher(engine)
 
-	retryDL, err := app.initTopologyRuntime(engine)
+	retryDL, err := app.initTopologyRuntime(engine, qualityOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +120,7 @@ func newResinApp(envCfg *config.EnvConfig, engine *state.StateEngine) (*resinApp
 	if err := app.initObservability(); err != nil {
 		return nil, err
 	}
-	if err := app.buildNetworkServers(engine); err != nil {
+	if err := app.buildNetworkServers(engine, qualityOpts); err != nil {
 		app.shutdown(context.Background())
 		return nil, err
 	}
@@ -125,14 +129,14 @@ func newResinApp(envCfg *config.EnvConfig, engine *state.StateEngine) (*resinApp
 	return app, nil
 }
 
-func (a *resinApp) initTopologyRuntime(engine *state.StateEngine) (*netutil.RetryDownloader, error) {
+func (a *resinApp) initTopologyRuntime(engine *state.StateEngine, qualityOpts wiring.Options) (*netutil.RetryDownloader, error) {
 	// Phase 1: Create DirectDownloader and RetryDownloader shell.
 	// NodePicker/ProxyFetch are nil initially; set after Pool + OutboundManager creation.
 	direct := newDirectDownloader(a.envCfg)
 	retryDL := &netutil.RetryDownloader{Direct: direct}
 
 	// Phase 2: Construct GeoIP service (start after retry downloader wiring).
-	a.geoSvc = newGeoIPService(a.envCfg.CacheDir, a.envCfg.GeoIPUpdateSchedule, retryDL)
+	a.geoSvc = newGeoIPService(a.envCfg.CacheDir, a.envCfg.GeoIPUpdateSchedule, retryDL, qualityOpts.GeoIPOpener())
 
 	// Phase 3: Topology (pool, probe, scheduler).
 	topoRuntime, err := newTopologyRuntime(
@@ -350,6 +354,8 @@ func (a *resinApp) startBackgroundServices() {
 	a.topoRuntime.probeMgr.Start()
 	log.Println("Probe manager started (batch 2)")
 
+	a.ext.Start()
+
 	a.requestlogSvc.Start()
 	log.Println("Request log service started (batch 2)")
 
@@ -365,7 +371,7 @@ func (a *resinApp) startBackgroundServices() {
 	log.Println("Subscription scheduler started; forced full refresh running in background (batch 3)")
 }
 
-func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
+func (a *resinApp) buildNetworkServers(engine *state.StateEngine, qualityOpts wiring.Options) error {
 	startedAt := time.Now().UTC()
 	systemInfo := service.SystemInfo{
 		Version:   buildinfo.Version,
@@ -387,7 +393,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		MatcherRuntime: a.accountMatcher,
 	}
 
-	extRT, err := extruntime.Start(a.envCfg.StateDir)
+	extRT, err := wiring.New(a.envCfg.StateDir, a.topoRuntime.pool, a.topoRuntime.probeMgr.TriggerImmediateEgressProbe, a.geoSvc.Lookup, qualityOpts)
 	if err != nil {
 		return fmt.Errorf("extension runtime: %w", err)
 	}
@@ -469,12 +475,10 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 	cpService.EndpointRuntime = endpointManager
 	defaultEndpoint := service.NewDefaultEndpoint(a.envCfg.ResinPort)
 	if err := endpointManager.ApplyEndpoint(defaultEndpoint); err != nil {
-		_ = a.ext.Close()
 		return fmt.Errorf("default endpoint listen: %w", err)
 	}
 	if err := restorePersistedEndpoints(engine, endpointManager); err != nil {
 		endpointManager.RemoveEndpoint(service.DefaultEndpointID)
-		_ = a.ext.Close()
 		return fmt.Errorf("load endpoints: %w", err)
 	}
 	a.endpointManager = endpointManager
@@ -562,6 +566,9 @@ func (a *resinApp) shutdown(ctx context.Context) {
 		log.Printf("Server shutdown error: %v", err)
 	}
 	log.Println("Resin server stopped")
+	if err := a.ext.Close(); err != nil {
+		log.Printf("Extension runtime close error: %v", err)
+	}
 	if a.transportPool != nil {
 		a.transportPool.CloseAll()
 		log.Println("Outbound transport pool closed")
@@ -612,7 +619,4 @@ func (a *resinApp) shutdown(ctx context.Context) {
 
 	a.flushWorker.Stop() // final cache flush before DB close
 	log.Println("Server stopped")
-	if err := a.ext.Close(); err != nil {
-		log.Printf("Extension runtime close error: %v", err)
-	}
 }

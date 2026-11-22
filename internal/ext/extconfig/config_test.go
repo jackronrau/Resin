@@ -122,6 +122,19 @@ func TestValidate(t *testing.T) {
 		checkValidation(t, cfg, tc.field)
 	}
 
+	for _, tc := range []struct {
+		interval time.Duration
+		field    string
+	}{{-time.Second, "ipquality_reconcile_interval"}, {0, "ipquality_reconcile_interval"}, {time.Minute, ""}} {
+		cfg := Default()
+		cfg.IPQualityReconcileInterval = config.Duration(tc.interval)
+		checkValidation(t, cfg, tc.field)
+	}
+
+	cfg := Default()
+	cfg.IPQualitySources[SourceScamalytics] = SourceConfig{Enabled: true, MinInterval: config.Duration(9 * time.Second)}
+	requireValidationError(t, Validate(cfg), "ipquality_sources.scamalytics.min_interval")
+
 	t.Run("unknown source", func(t *testing.T) {
 		cfg := Default()
 		cfg.IPQualitySources["unknown"] = SourceConfig{Enabled: true}
@@ -150,6 +163,7 @@ func TestApplyPatch(t *testing.T) {
 		"public_host": "",
 		"pinport_exclude_from_pool": false,
 		"ipquality_workers": 7,
+		"ipquality_reconcile_interval": "15s",
 		"ipquality_sources": {
 			"scamalytics": {"enabled": false},
 			"ip_api": {"min_interval": "0s"},
@@ -163,6 +177,7 @@ func TestApplyPatch(t *testing.T) {
 	want.PublicHost = ""
 	want.PinportExcludeFromPool = false
 	want.IPQualityWorkers = 7
+	want.IPQualityReconcileInterval = config.Duration(15 * time.Second)
 	want.IPQualitySources[SourceScamalytics] = SourceConfig{MinInterval: config.Duration(10 * time.Second)}
 	want.IPQualitySources[SourceIPAPI] = SourceConfig{Enabled: true}
 	want.IPQualitySources[SourceRDAP] = SourceConfig{Enabled: true, MinInterval: config.Duration(8 * time.Second)}
