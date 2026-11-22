@@ -48,13 +48,20 @@ func Validate(c *Config) error {
 	if c.IPQualityWorkers < 1 || c.IPQualityWorkers > 64 {
 		return &ValidationError{Field: "ipquality_workers", Message: "must be between 1 and 64"}
 	}
+	if c.IPQualityReconcileInterval.Std() <= 0 {
+		return &ValidationError{Field: "ipquality_reconcile_interval", Message: "must be greater than 0s"}
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.IPQualitySources)) {
 		field := "ipquality_sources." + name
 		if !slices.Contains(sourceNames[:], name) {
 			return &ValidationError{Field: field, Message: "unknown source"}
 		}
-		if interval := c.IPQualitySources[name].MinInterval.Std(); interval < 0 || interval > time.Hour {
+		interval := c.IPQualitySources[name].MinInterval.Std()
+		if interval < 0 || interval > time.Hour {
 			return &ValidationError{Field: field + ".min_interval", Message: "must be between 0s and 1h"}
+		}
+		if name == SourceScamalytics && interval < scamalyticsMinInterval {
+			return &ValidationError{Field: field + ".min_interval", Message: "must be at least 10s"}
 		}
 	}
 	return nil

@@ -16,6 +16,8 @@ const (
 	SourceIPAPI         = "ip_api"
 	SourceIP2Location   = "ip2location"
 	SourceRDAP          = "rdap"
+
+	scamalyticsMinInterval = 10 * time.Second
 )
 
 var sourceNames = [...]string{
@@ -38,6 +40,7 @@ type Config struct {
 	PinportClientAllowlist     []string                `json:"pinport_client_allowlist"`
 	IPQualityWorkers           int                     `json:"ipquality_workers"`
 	IPQualitySources           map[string]SourceConfig `json:"ipquality_sources"`
+	IPQualityReconcileInterval config.Duration         `json:"ipquality_reconcile_interval"`
 }
 
 // SourceConfig controls one IP quality source.
@@ -53,7 +56,7 @@ func Default() *Config {
 		interval := time.Second
 		switch name {
 		case SourceScamalytics:
-			interval = 10 * time.Second
+			interval = scamalyticsMinInterval
 		case SourceIPAPI:
 			interval = 1500 * time.Millisecond
 		}
@@ -67,6 +70,7 @@ func Default() *Config {
 		PinportClientAllowlist:     []string{},
 		IPQualityWorkers:           4,
 		IPQualitySources:           sources,
+		IPQualityReconcileInterval: config.Duration(time.Minute),
 	}
 }
 
@@ -88,5 +92,6 @@ func (c *Config) fields() map[string]any {
 		"pinport_client_allowlist":      &c.PinportClientAllowlist,
 		"ipquality_workers":             &c.IPQualityWorkers,
 		"ipquality_sources":             &c.IPQualitySources,
+		"ipquality_reconcile_interval":  &c.IPQualityReconcileInterval,
 	}
 }

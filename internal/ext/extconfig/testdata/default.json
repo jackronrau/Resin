@@ -35,5 +35,6 @@
       "enabled": true,
       "min_interval": "1s"
     }
-  }
+  },
+  "ipquality_reconcile_interval": "1m0s"
 }

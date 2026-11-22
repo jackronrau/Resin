@@ -182,12 +182,13 @@ func newGeoIPService(
 	cacheDir string,
 	updateSchedule string,
 	downloader netutil.Downloader,
+	openDB geoip.OpenFunc,
 ) *geoip.Service {
 	geoSvc := geoip.NewService(geoip.ServiceConfig{
 		CacheDir:       cacheDir,
 		UpdateSchedule: updateSchedule,
 		Downloader:     downloader,
-		OpenDB:         geoip.MMDBOpen,
+		OpenDB:         openDB,
 	})
 	return geoSvc
 }

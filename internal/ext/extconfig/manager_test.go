@@ -27,7 +27,7 @@ func TestDefaults(t *testing.T) {
 func TestManagerPersistRoundTrip(t *testing.T) {
 	db := openTestDB(t)
 	execTestSQL(t, db, `INSERT INTO ext_config VALUES
-		('ipquality_sources', '{"rdap":{"enabled":false}}', 1),
+		('ipquality_sources', '{"rdap":{"enabled":false},"scamalytics":{"min_interval":"0s"}}', 1),
 		('pinport_client_allowlist', '["192.0.2.19/24"]', 1),
 		('future_key', 'not JSON', 1)`)
 	m := newTestManager(t, db)
@@ -44,6 +44,7 @@ func TestManagerPersistRoundTrip(t *testing.T) {
 		"pinport_egress_probe_interval": "15s",
 		"pinport_client_allowlist": ["2001:db8::1"],
 		"ipquality_workers": 12,
+		"ipquality_reconcile_interval": "2m",
 		"ipquality_sources": {"rdap":{"min_interval":"20s"}}
 	}`))
 	if err != nil {
@@ -56,6 +57,7 @@ func TestManagerPersistRoundTrip(t *testing.T) {
 	want.PinportEgressProbeInterval = config.Duration(15 * time.Second)
 	want.PinportClientAllowlist = []string{"2001:db8::1/128"}
 	want.IPQualityWorkers = 12
+	want.IPQualityReconcileInterval = config.Duration(2 * time.Minute)
 	want.IPQualitySources[SourceRDAP] = SourceConfig{MinInterval: config.Duration(20 * time.Second)}
 	requireConfig(t, got, want)
 	requireConfig(t, newTestManager(t, db).Snapshot(), want)
