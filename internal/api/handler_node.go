@@ -6,10 +6,36 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Resinat/Resin/internal/service"
 )
+
+// NodeListExtension can write the response for an already upstream-filtered node list.
+// Returning false leaves sorting, pagination, and the response to the upstream handler.
+type NodeListExtension interface {
+	ServeNodeList(w http.ResponseWriter, r *http.Request, nodes []service.NodeSummary, upstreamSort func(nodes []service.NodeSummary, sortBy, order string)) bool
+}
+
+var nodeListExtension struct {
+	mu   sync.Mutex
+	impl NodeListExtension
+}
+
+// SetNodeListExtension sets the extension for future node list handlers and
+// returns a function that restores the previous extension.
+func SetNodeListExtension(ext NodeListExtension) (restore func()) {
+	nodeListExtension.mu.Lock()
+	previous := nodeListExtension.impl
+	nodeListExtension.impl = ext
+	nodeListExtension.mu.Unlock()
+	return func() {
+		nodeListExtension.mu.Lock()
+		nodeListExtension.impl = previous
+		nodeListExtension.mu.Unlock()
+	}
+}
 
 func nodeTagSortKey(n service.NodeSummary) string {
 	if n.DisplayTag != "" {
@@ -93,6 +119,10 @@ func countUniqueHealthyAndEnabledEgressIPs(nodes []service.NodeSummary) int {
 
 // HandleListNodes returns a handler for GET /api/v1/nodes.
 func HandleListNodes(cp *service.ControlPlaneService) http.HandlerFunc {
+	nodeListExtension.mu.Lock()
+	ext := nodeListExtension.impl
+	nodeListExtension.mu.Unlock()
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		filters := service.NodeFilters{}
@@ -149,6 +179,11 @@ func HandleListNodes(cp *service.ControlPlaneService) http.HandlerFunc {
 		nodes, err := cp.ListNodes(filters)
 		if err != nil {
 			writeServiceError(w, err)
+			return
+		}
+		if ext != nil && ext.ServeNodeList(w, r, nodes, func(nodes []service.NodeSummary, sortBy, order string) {
+			sortNodeSummaries(nodes, Sorting{SortBy: sortBy, SortOrder: order})
+		}) {
 			return
 		}
 
