@@ -27,5 +27,7 @@ known conflict points.
 | `webui/src/features/nodes/NodesPage.tsx` | `NodesPage`, `applyQualityFilters`, `resetFilters`, `changeSort` | attach the IP quality columns, filters, and sort state to the node list | R3 |
 | `webui/src/features/nodes/api.ts` | `listNodes`, `normalizeNode` | send quality query parameters and normalize nullable quality fields | R3 |
 | `webui/src/features/nodes/types.ts` | `NodeSortBy`, `NodeSummary`, `NodeListQuery` | expose quality sort, response, and query types | R3 |
+| `webui/src/app/routes.tsx` | `AppRoutes` | register the IP quality page route | R3 |
+| `webui/src/components/AppShell.tsx` | `navItems` | link to the IP quality page from the side menu | R3 |
 
 Upstream base: v1.4.1 (`8e9f74e`).

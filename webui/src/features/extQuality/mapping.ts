@@ -38,6 +38,10 @@ export function usageKey(usage: QualityUsage | null): LabelKey {
   return usage === null ? "未知" : usageKeys[usage];
 }
 
+export function statusKey(status: QualityStatus) {
+  return statusKeys[status];
+}
+
 function nativeKey(native: boolean | null): LabelKey {
   if (native === null) return "未知";
   return native ? "近似原生" : "近似非原生";
@@ -45,14 +49,14 @@ function nativeKey(native: boolean | null): LabelKey {
 
 export function mapIpQualitySummary(summary: IpQualitySummary) {
   const score = summary.status === "ok" ? summary.score : null;
-  const statusKey = statusKeys[summary.status];
-  const missingScoreKey = summary.status === "ok" ? "未知" : statusKey;
+  const statusLabel = statusKey(summary.status);
+  const missingScoreKey = summary.status === "ok" ? "未知" : statusLabel;
   const asn = summary.asn === null ? null : `AS${summary.asn}`;
 
   return {
     ip: summary.ip,
     status: summary.status,
-    statusKey,
+    statusKey: statusLabel,
     scoreDisplay: score ?? missingScoreKey,
     scoreTier: scoreTier(score),
     usageKey: usageKey(summary.usage),
