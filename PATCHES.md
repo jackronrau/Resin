@@ -19,5 +19,9 @@ known conflict points.
 | `cmd/resin/app_runtime.go` | `newResinApp`, `initTopologyRuntime`, `buildNetworkServers`, `startBackgroundServices`, `shutdown` | attach the IP quality runtime and test options to startup and shutdown | R2 |
 | `cmd/resin/main.go` | `newGeoIPService` | inject the GeoIP database opener for IP quality integration tests | R2 |
 | `cmd/resin/main_restart_integration_test.go` | `TestBootstrapRestart_IPQualityChain` | verify startup checks and persists quality for restored IPv4 egress and stops all workers on shutdown | R2 |
+| `scripts/af-verify.sh` | `ensure_webui_deps`, `run_web` | refresh stale web dependencies and run configured tests before the build | R3 |
+| `webui/package.json` | scripts, devDependencies | add the test command and pin Vitest 3.2.7 | R3 |
+| `webui/package-lock.json` | npm lockfile | lock Vitest and its dependencies | R3 |
+| `webui/tsconfig.app.json` | compilerOptions.types | enable Node types for the web verification tests | R3 |
 
 Upstream base: v1.4.1 (`8e9f74e`).
