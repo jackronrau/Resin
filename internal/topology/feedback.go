@@ -3,6 +3,7 @@ package topology
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"time"
 
 	"github.com/Resinat/Resin/internal/model"
@@ -68,6 +69,7 @@ func (p *GlobalNodePool) applyFeedback(hash node.Hash, version uint64, f node.Fe
 	applied, dynamic, dirty := false, false, false
 	revokeBinding := false
 	var domains []string
+	var previousEgressIP, changedEgressIP netip.Addr
 	p.nodes.Compute(hash, func(e *node.NodeEntry, loaded bool) (*node.NodeEntry, xsync.ComputeOp) {
 		if !loaded || (version != 0 && e.RoutingVersion() != version) {
 			return e, xsync.CancelOp
@@ -111,8 +113,12 @@ func (p *GlobalNodePool) applyFeedback(hash node.Hash, version uint64, f node.Fe
 			e.LastEgressUpdateAttempt.Store(now)
 			dynamic = true
 			if f.IP != nil {
-				e.SetEgressIP(*f.IP)
+				newIP := *f.IP
+				e.SetEgressIP(newIP)
 				e.LastEgressUpdate.Store(now)
+				if newIP.IsValid() && oldIP != newIP {
+					previousEgressIP, changedEgressIP = oldIP, newIP
+				}
 			}
 			if f.Region != nil {
 				e.SetEgressRegion(*f.Region)
@@ -140,6 +146,9 @@ func (p *GlobalNodePool) applyFeedback(hash node.Hash, version uint64, f node.Fe
 		for _, d := range domains {
 			p.onNodeLatencyChanged(hash, d)
 		}
+	}
+	if changedEgressIP.IsValid() && p.onEgressIPChanged != nil {
+		p.onEgressIPChanged(hash, previousEgressIP, changedEgressIP)
 	}
 	return applied
 }

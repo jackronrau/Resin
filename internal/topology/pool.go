@@ -43,6 +43,7 @@ type GlobalNodePool struct {
 	// Health callbacks (optional).
 	onNodeDynamicChanged func(hash node.Hash)                // fired on circuit/failure/egress changes
 	onNodeLatencyChanged func(hash node.Hash, domain string) // fired on latency upserts and evictions
+	onEgressIPChanged    func(hash node.Hash, oldIP, newIP netip.Addr)
 	onNodeModeChanged    func(hash node.Hash)
 	onRelayAvailable     func()
 	onRelaySuspect       func(node.Hash)
@@ -518,6 +519,12 @@ func (p *GlobalNodePool) SetOnNodeAdded(fn func(hash node.Hash)) {
 // Must be called before any background workers are started.
 func (p *GlobalNodePool) SetOnNodeRemoved(fn func(hash node.Hash, entry *node.NodeEntry)) {
 	p.onNodeRemoved = fn
+}
+
+// SetOnEgressIPChanged sets the callback fired after a node's egress IP changes to a valid address.
+// Must be called before any background workers are started.
+func (p *GlobalNodePool) SetOnEgressIPChanged(fn func(hash node.Hash, oldIP, newIP netip.Addr)) {
+	p.onEgressIPChanged = fn
 }
 
 // NotifyNodeDirty triggers platform re-evaluation for a single node.

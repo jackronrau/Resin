@@ -13,5 +13,7 @@ known conflict points.
 | `internal/api/server.go` | `NewServerWithAddress` | one-line `applyExtensionRoutes` call before the authenticated middleware | R1 |
 | `cmd/resin/app_runtime.go` | `resinApp.ext`, `newResinApp`, `buildNetworkServers`, `shutdown` | wire the extension runtime into startup, failure cleanup, and shutdown | R1 |
 | `cmd/resin/main_restart_integration_test.go` | extension startup and restart tests | verify configuration routing, persistence, and startup failure cleanup | R1 |
+| `internal/topology/pool.go` | `GlobalNodePool`, `SetOnEgressIPChanged` | register an optional egress IP change observer | R2 |
+| `internal/topology/feedback.go` | `applyFeedback` | notify the observer of valid egress IP changes after releasing the node map lock | R2 |
 
 Upstream base: v1.4.1 (`8e9f74e`).
