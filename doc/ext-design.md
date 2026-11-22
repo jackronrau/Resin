@@ -121,13 +121,13 @@
 - 路由：在"当前出口 IP == 绑定 IP 且健康"的节点中选择；优先上次使用的节点（`preferred_node_hash`），失败则切换到同 IP 的其他节点（IP 不变，不算"切换"）。不经过 Platform/租约逻辑。
 - 状态：`active`（≥2 个可用节点）、`degraded`（仅 1 个）、`down`（0 个，**拒绝新连接**）、`disabled`。
 - `down` 后若再次出现该 IP 的可用节点，自动恢复为 active/degraded（IP 未变）。
-- **不自动更换 IP**。提供推荐：同国家优先、健康、未被占用、质量分降序（无质量分排后）、类型与原 IP 相同加分。本期不做同城市加分（GeoIP 只有国家；为此新增城市查询会引入额外的外部配额问题），以后有城市数据源再加。切换须手动调用 API/CLI/WebUI；切换后端口号不变。
+- **不自动更换 IP**。提供推荐：同国家优先、健康、未被占用优先（即使允许 force_shared，未被占用的 IP 也排在已占用的前面）、质量分降序（无质量分排后）、类型与原 IP 相同加分。本期不做同城市加分（GeoIP 只有国家；为此新增城市查询会引入额外的外部配额问题），以后有城市数据源再加。切换须手动调用 API/CLI/WebUI；切换后端口号不变。
 - 一个 IP 默认只能绑定一个端口；`force_shared=true` 可强制共用。
 - **排除公共池**：全局开关（默认开）。开启时，被端口占用的 IP 对应节点不参与任何 Platform 的路由选择；已有租约保留到自然过期，但不再新分配到这些 IP。实现为对 Platform 可路由视图（`internal/platform/routableview.go` 相关）的过滤注入，核心改动登记 PATCHES.md。
 - 端口使用中的节点，出口探测间隔缩短（默认 5 分钟），以尽快发现 IP 变化；发现 IP 变化即把该节点移出该端口的候选集合。
 
 ### 4.2 监听与认证
-- 复用现有 Endpoint/inbound 机制（`cmd/resin/endpoint_runtime.go`、`cmd/resin/inbound_demux.go`、`internal/proxy/socks5.go`）：每个固定端口是一个只开 SOCKS5（TCP CONNECT）的监听，路由目标为"绑定 IP"而非 Platform。不要另起 sing-box inbound。
+- 固定端口使用**扩展自带的 SOCKS5 监听**（`internal/ext/pinport`，只实现 RFC 1928 CONNECT 与 RFC 1929 用户名/密码认证），不接入上游 inbound demux（`cmd/resin/inbound_demux.go`），也不另起 sing-box inbound。理由：固定端口只需要 SOCKS5，接入 demux 会把上游的连接登记与关闭语义牵进来，维护和审查成本高。监听自己跟踪从 accept 起的全部连接，关闭时强制断开。拒绝时按协议阶段回包：问候阶段 `05 FF`，CONNECT 阶段 `REP=0x02`；被拒连接对上游零拨号。
 - 认证：统一使用 `RESIN_PROXY_TOKEN` 作为密码；**用户名任意**（导出时用备注/环境名作用户名）。token 为空时允许免认证（与现有行为一致）。
 - 认证失败按来源 IP 限速；可选客户端 IP 白名单（全局配置，默认关）。
 - 请求日志：固定端口流量只记连接级日志（不记逐请求明细）；提供每端口累计流量与当前连接数。
@@ -169,7 +169,7 @@
 - `csv`：`label,host,port,user,pass,ip,country,timezone`
 - `json`
 - `bitbrowser`：BitBrowser 批量导入格式（字段：代理类型 socks5、host、port、用户名、密码、备注；以其官方导入模板列顺序为准，实现时附样例到 `testdata/`）
-- `host` 取全局配置 `public_host`（必填后才能导出）；用户名默认 label；附带国家与时区（时区由 GeoIP/质量数据提供）。
+- `host` 取全局配置 `public_host`（必填后才能导出）；用户名默认 label；附带国家（本期不导出时区：GeoIP 只有国家，按国家推算时区对多时区国家会出错；csv 的 timezone 列留空）。
 - 导出说明中提示：本端口不支持 UDP，BitBrowser 中 WebRTC 应设为"替换"或"禁用"。
 
 ---
@@ -225,9 +225,11 @@ API：`GET/PATCH /api/v1/ext/config`。
 |---|---|---|---|
 | R1 | 扩展基础：扩展存储与独立迁移表、扩展配置（第 5 节）、扩展 API 路由注册、`PATCHES.md` 登记机制 | — | `internal/ext/extstate`、`internal/ext/extconfig`、`internal/ext/extapi`、`internal/api/server.go`（注册钩子）、`cmd/resin` 装配 |
 | R2 | IP 质量后端：数据源、评分、调度队列、存储、API、出口变化钩子 | R1 | `internal/ext/ipquality`、`internal/topology`（钩子）、`internal/api`（节点列表质量字段） |
-| R4 | 固定 IP 端口后端：监听、按 IP 路由与同 IP 备援、状态、推荐、切换、批量、排除公共池、加快探测、导出 API | R1 | `internal/ext/pinport`、`cmd/resin/endpoint_runtime.go`/`inbound_demux.go`、`internal/proxy/socks5.go`、`internal/platform`/`internal/routing`（排除注入）、`internal/probe`（加快探测） |
+| R4a | 固定端口核心：迁移与存储、绑定快照、按 IP 选节点与同 IP 备援、扩展自带 SOCKS5 监听、服务逻辑（创建/启停/删除/切换/端口分配/启动加载）；全部经接口注入、用假实现测试，**不改上游文件** | R1 | `internal/ext/pinport/**` |
+| R4b | 固定端口接入上游：基于 topology 的节点来源与拨号适配、公共池排除（仅新分配）、探测间隔提示、启动与关闭装配 | R4a | `internal/ext/pinport/**`、`internal/routing`、`internal/probe`、`cmd/resin/app_runtime.go` |
+| R4c | 固定端口管理接口：REST（第 4.5 节）、推荐、批量创建、导出格式 | R4a | `internal/ext/pinport/**` |
 | R3 | IP 质量 WebUI：节点页质量列/筛选/排序、IP 质量页 | R2 | `webui/src/features/ext*`、节点页最小接入 |
-| R5 | 固定端口 WebUI 与导出界面、扩展设置页 | R4（质量列使用 R2 数据） | `webui/src/features/ext*` |
-| R6 | `resin ctl` CLI | R2、R4 | `cmd/resin/ctl*.go`、`internal/ext/ctl` |
+| R5 | 固定端口 WebUI 与导出界面、扩展设置页 | R4b、R4c（质量列使用 R2 数据） | `webui/src/features/ext*` |
+| R6 | `resin ctl` CLI | R2、R4b、R4c | `cmd/resin/ctl*.go`、`internal/ext/ctl` |
 
-R2 与 R4 可并行；R3 与 R5 可并行。每个需求的成功标准须可由 `scripts/af-verify.sh` 中的命令验证。
+R4b 与 R4c 可并行；R3 与 R5 可并行。每个需求的成功标准须可由 `scripts/af-verify.sh` 中的命令验证。
