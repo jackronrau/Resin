@@ -6,8 +6,8 @@ const basePath = "/api/v1/ext/ip-quality";
 export type IpQualityRequest = { method: "GET" | "POST"; path: string };
 
 export const ipQualityRequests = {
-  list(query?: IpQualityListQuery): IpQualityRequest {
-    const params = buildIpQualityListParams(query).toString();
+  list(query?: IpQualityListQuery | URLSearchParams): IpQualityRequest {
+    const params = (query instanceof URLSearchParams ? query : buildIpQualityListParams(query)).toString();
     return { method: "GET", path: params ? `${basePath}?${params}` : basePath };
   },
   stats(): IpQualityRequest {

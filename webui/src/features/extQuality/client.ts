@@ -11,7 +11,7 @@ export function createIpQualityApi(request: Request) {
   }
 
   return {
-    list: (query?: IpQualityListQuery) => send<PageResponse<IpQualitySummary>>(ipQualityRequests.list(query)),
+    list: (query?: IpQualityListQuery | URLSearchParams) => send<PageResponse<IpQualitySummary>>(ipQualityRequests.list(query)),
     stats: () => send<IpQualityStats>(ipQualityRequests.stats()),
     detail: (ip: string) => send<IpQualityDetail>(ipQualityRequests.detail(ip)),
     recheck: (ip: string) => send<void>(ipQualityRequests.recheck(ip)),

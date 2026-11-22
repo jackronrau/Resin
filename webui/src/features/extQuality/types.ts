@@ -1,4 +1,5 @@
-export type QualityStatus = "pending" | "ok" | "insufficient_sources" | "failed";
+export const QUALITY_STATUSES = ["pending", "ok", "insufficient_sources", "failed"] as const;
+export type QualityStatus = (typeof QUALITY_STATUSES)[number];
 
 export const QUALITY_USAGES = ["mobile", "hosting", "residential", "business"] as const;
 export type QualityUsage = (typeof QUALITY_USAGES)[number];
