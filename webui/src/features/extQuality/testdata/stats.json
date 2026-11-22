@@ -1,0 +1,11 @@
+{
+  "queue": { "high": 1, "healthy": 2, "other": 3 },
+  "in_flight": 2,
+  "completed": 8,
+  "status_counts": { "pending": 6, "ok": 5, "insufficient_sources": 2, "failed": 1 },
+  "sources": {
+    "scamalytics": { "enabled": false, "consecutive_failures": 3 },
+    "proxycheck": { "enabled": true, "consecutive_failures": 0 }
+  },
+  "queue_length": 6
+}

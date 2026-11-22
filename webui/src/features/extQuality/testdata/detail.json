@@ -1,0 +1,25 @@
+{
+  "ip": "192.0.2.10",
+  "status": "ok",
+  "score": 88,
+  "usage": "residential",
+  "usage_disputed": true,
+  "is_native": true,
+  "country": "us",
+  "asn": 64500,
+  "as_org": "Example Broadband",
+  "blacklist_hits": 0,
+  "source_count": 3,
+  "checked_at_ns": 1735689600123000000,
+  "updated_at_ns": 1735689600456000000,
+  "risk_scores": [
+    { "source": "proxycheck", "value": 12 },
+    { "source": "scamalytics", "value": 16 },
+    { "source": "dnsbl", "value": 0 }
+  ],
+  "raw": {
+    "scamalytics": { "score": 16, "risk": "low" },
+    "proxycheck": { "192.0.2.10": { "risk": 12, "type": "Residential" } },
+    "dnsbl": { "hits": 0 }
+  }
+}

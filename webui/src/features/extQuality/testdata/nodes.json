@@ -1,0 +1,51 @@
+{
+  "items": [
+    {
+      "node_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "created_at": "2025-01-01T00:00:00Z",
+      "enabled": true,
+      "chain_proxy": false,
+      "has_outbound": true,
+      "circuit_open_since": null,
+      "failure_count": 0,
+      "egress_ip": "192.0.2.20",
+      "tags": [{ "subscription_id": "demo", "subscription_name": "Example", "tag": "Node A" }],
+      "quality_score": 75,
+      "quality_usage": "mobile",
+      "quality_native": false
+    },
+    {
+      "node_hash": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+      "created_at": "2025-01-01T00:00:00Z",
+      "enabled": true,
+      "chain_proxy": false,
+      "has_outbound": true,
+      "circuit_open_since": null,
+      "failure_count": 0,
+      "egress_ip": "192.0.2.21",
+      "tags": [{ "subscription_id": "demo", "subscription_name": "Example", "tag": "Node B" }],
+      "quality_score": null,
+      "quality_usage": null,
+      "quality_native": null
+    },
+    {
+      "node_hash": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "created_at": "2025-01-01T00:00:00Z",
+      "enabled": true,
+      "chain_proxy": false,
+      "has_outbound": true,
+      "circuit_open_since": null,
+      "failure_count": 0,
+      "egress_ip": "192.0.2.22",
+      "tags": [{ "subscription_id": "demo", "subscription_name": "Example", "tag": "Node C" }],
+      "quality_score": 0,
+      "quality_usage": "business",
+      "quality_native": true
+    }
+  ],
+  "total": 3,
+  "limit": 50,
+  "offset": 0,
+  "unique_egress_ips": 3,
+  "unique_healthy_egress_ips": 3
+}

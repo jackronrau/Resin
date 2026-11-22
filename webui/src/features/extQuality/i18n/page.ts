@@ -1,0 +1,17 @@
+export const qualityPageZhToEn = {
+  "IP 质量": "IP Quality",
+  "IP 质量详情": "IP Quality Details",
+  "暂无 IP 质量记录": "No IP Quality Records",
+  "检测时间": "Checked At",
+  "黑名单命中数": "Blacklist Hits",
+  "有效风险来源数": "Valid Risk Sources",
+  "各来源风险分": "Risk Scores by Source",
+  "来源原始数据": "Raw Source Data",
+  "重新检测": "Recheck",
+  "重测已入队": "Recheck Queued",
+  "等待检测数": "Queued Checks",
+  "检测中": "Checks in Progress",
+  "已完成检测数": "Completed Checks",
+  "检测来源": "Check Sources",
+  "连续失败次数": "Consecutive Failures",
+} as const;
