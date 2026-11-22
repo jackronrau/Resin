@@ -23,5 +23,6 @@ known conflict points.
 | `webui/package.json` | scripts, devDependencies | add the test command and pin Vitest 3.2.7 | R3 |
 | `webui/package-lock.json` | npm lockfile | lock Vitest and its dependencies | R3 |
 | `webui/tsconfig.app.json` | compilerOptions.types | enable Node types for the web verification tests | R3 |
+| `webui/src/i18n/translations.ts` | `EXACT_ZH_TO_EN` | include IP quality translations in both locales while preserving upstream entries | R3 |
 
 Upstream base: v1.4.1 (`8e9f74e`).

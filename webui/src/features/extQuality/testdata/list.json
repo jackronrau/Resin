@@ -1,0 +1,67 @@
+{
+  "items": [
+    {
+      "ip": "192.0.2.10",
+      "status": "ok",
+      "score": 88,
+      "usage": "residential",
+      "usage_disputed": true,
+      "is_native": true,
+      "country": "us",
+      "asn": 64500,
+      "as_org": "Example Broadband",
+      "blacklist_hits": 0,
+      "source_count": 3,
+      "checked_at_ns": 1735689600123000000,
+      "updated_at_ns": 1735689600456000000
+    },
+    {
+      "ip": "192.0.2.11",
+      "status": "pending",
+      "score": null,
+      "usage": null,
+      "usage_disputed": false,
+      "is_native": null,
+      "country": null,
+      "asn": null,
+      "as_org": null,
+      "blacklist_hits": null,
+      "source_count": 0,
+      "checked_at_ns": 0,
+      "updated_at_ns": 1735689600000000000
+    },
+    {
+      "ip": "192.0.2.12",
+      "status": "insufficient_sources",
+      "score": null,
+      "usage": "hosting",
+      "usage_disputed": false,
+      "is_native": false,
+      "country": "de",
+      "asn": 64501,
+      "as_org": null,
+      "blacklist_hits": 1,
+      "source_count": 2,
+      "checked_at_ns": 1735689600000000000,
+      "updated_at_ns": 1735689600000000000
+    },
+    {
+      "ip": "192.0.2.13",
+      "status": "failed",
+      "score": null,
+      "usage": null,
+      "usage_disputed": false,
+      "is_native": null,
+      "country": null,
+      "asn": null,
+      "as_org": null,
+      "blacklist_hits": null,
+      "source_count": 0,
+      "checked_at_ns": 1735689600000000000,
+      "updated_at_ns": 1735689600000000000
+    }
+  ],
+  "total": 4,
+  "limit": 50,
+  "offset": 0
+}

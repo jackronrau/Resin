@@ -1,0 +1,110 @@
+import { formatNsTimestamp } from "./format";
+import type { qualityCommonZhToEn } from "./i18n/common";
+import type {
+  IpQualityDetail,
+  IpQualityStats,
+  IpQualitySummary,
+  NodeQualityFields,
+  PageResponse,
+  QualityStatus,
+  QualityUsage,
+} from "./types";
+
+type LabelKey = keyof typeof qualityCommonZhToEn;
+type ScoreTier = "high" | "medium" | "low" | "unrated";
+
+const statusKeys = {
+  pending: "待检测",
+  ok: "检测成功",
+  insufficient_sources: "检测来源不足",
+  failed: "检测失败",
+} as const satisfies Record<QualityStatus, LabelKey>;
+
+const usageKeys = {
+  mobile: "移动网络",
+  hosting: "机房",
+  residential: "家宽",
+  business: "商业网络",
+} as const satisfies Record<QualityUsage, LabelKey>;
+
+function scoreTier(score: number | null): ScoreTier {
+  if (score === null) return "unrated";
+  if (score >= 80) return "high";
+  if (score >= 60) return "medium";
+  return "low";
+}
+
+function usageKey(usage: QualityUsage | null): LabelKey {
+  return usage === null ? "未知" : usageKeys[usage];
+}
+
+function nativeKey(native: boolean | null): LabelKey {
+  if (native === null) return "未知";
+  return native ? "近似原生" : "近似非原生";
+}
+
+export function mapIpQualitySummary(summary: IpQualitySummary) {
+  const score = summary.status === "ok" ? summary.score : null;
+  const statusKey = statusKeys[summary.status];
+  const missingScoreKey = summary.status === "ok" ? "未知" : statusKey;
+  const asn = summary.asn === null ? null : `AS${summary.asn}`;
+
+  return {
+    ip: summary.ip,
+    status: summary.status,
+    statusKey,
+    scoreDisplay: score ?? missingScoreKey,
+    scoreTier: scoreTier(score),
+    usageKey: usageKey(summary.usage),
+    usageDisputed: summary.usage_disputed,
+    usageDisputedKey: summary.usage_disputed ? "IP 类型有争议" : null,
+    nativeKey: nativeKey(summary.is_native),
+    country: summary.country?.toUpperCase() ?? null,
+    asnText: [asn, summary.as_org].filter(Boolean).join(" ") || null,
+    blacklistHits: summary.blacklist_hits,
+    sourceCount: summary.source_count,
+    checkedAt: formatNsTimestamp(summary.checked_at_ns),
+    updatedAt: formatNsTimestamp(summary.updated_at_ns),
+  } as const;
+}
+
+export function mapIpQualityList(page: PageResponse<IpQualitySummary>) {
+  return { ...page, items: page.items.map(mapIpQualitySummary) };
+}
+
+export function mapIpQualityDetail(detail: IpQualityDetail) {
+  const raw = detail.raw ?? {};
+  return {
+    ...mapIpQualitySummary(detail),
+    riskRows: (detail.risk_scores ?? []).map(({ source, value }) => ({ source, value })),
+    rawEntries: Object.keys(raw).sort().map((source) => ({
+      source,
+      json: JSON.stringify(raw[source], null, 2),
+    })),
+  };
+}
+
+export function mapIpQualityStats(stats: IpQualityStats) {
+  return {
+    queue: stats.queue,
+    queueLength: stats.queue_length,
+    inFlight: stats.in_flight,
+    completed: stats.completed,
+    statusCounts: stats.status_counts,
+    sources: Object.keys(stats.sources).sort().map((source) => ({
+      source,
+      enabled: stats.sources[source].enabled,
+      consecutiveFailures: stats.sources[source].consecutive_failures,
+    })),
+  };
+}
+
+export function mapNodeQuality(node: Partial<NodeQualityFields>) {
+  const score = node.quality_score ?? null;
+  return {
+    scoreDisplay: score ?? "未检测",
+    scoreTier: scoreTier(score),
+    usageKey: usageKey(node.quality_usage ?? null),
+    nativeKey: nativeKey(node.quality_native ?? null),
+  } as const;
+}
