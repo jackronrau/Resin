@@ -5,7 +5,7 @@
 base_branch = "master"
 max_parallel = 4          # tasks in progress plus requirements being planned (host: 8 cores, 5 GB RAM)
 max_fix_rounds = 3        # failed verify/review rounds before a human is asked
-agent_timeout_s = 3600    # one agent turn
+agent_timeout_s = 7200    # one agent turn (raised: codex turns took >1h during proxy slowdowns)
 verify_timeout_s = 900    # one verify command
 breaker_errors = 3        # driver errors (Herdr, git, bd) within the window that pause everything
 breaker_window_s = 900    # 0 errors disables the breaker
