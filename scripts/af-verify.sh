@@ -41,7 +41,13 @@ changed_files() {
 }
 
 ensure_webui_deps() {
-  if [[ ! -d webui/node_modules ]]; then
+  if [[ ! -d webui/node_modules || webui/package-lock.json -nt webui/node_modules/.package-lock.json ]] ||
+    { [[ ! -d webui/node_modules/vitest ]] && node -e '
+        const { dependencies, devDependencies } = require("./webui/package.json");
+        const hasVitest = Object.hasOwn(dependencies ?? {}, "vitest") ||
+          Object.hasOwn(devDependencies ?? {}, "vitest");
+        process.exit(hasVitest ? 0 : 1);
+      '; }; then
     (cd webui && npm ci --no-audit --no-fund)
   fi
 }
@@ -85,6 +91,9 @@ run_web() {
   if [[ -n "$web_changed" ]]; then
     # shellcheck disable=SC2086
     (cd webui && npx eslint $web_changed)
+  fi
+  if node -e 'process.exit(typeof require("./webui/package.json").scripts?.test === "string" ? 0 : 1)'; then
+    (cd webui && npm test)
   fi
   (cd webui && npm run build)
 }
