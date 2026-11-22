@@ -16,6 +16,9 @@ import { useI18n } from "../../i18n";
 import { formatApiErrorMessage } from "../../lib/error-message";
 import { readPageSize, savePageSize } from "../../lib/page-size";
 import { formatDateTime, formatRelativeTime } from "../../lib/time";
+import { createNodeQualityColumns } from "../extQuality/NodeQualityColumns";
+import { NodeQualityFilters } from "../extQuality/NodeQualityFilters";
+import { applyQualityDraft, changeNodeSort, initNodeQualityState, resetNodeQualityState } from "../extQuality/nodeQualityState";
 import { listPlatforms } from "../platforms/api";
 import type { Platform } from "../platforms/types";
 import { listSubscriptions } from "../subscriptions/api";
@@ -268,8 +271,8 @@ export function NodesPage() {
   const [activeFilters, setActiveFilters] = useState<NodeListFilters>(() =>
     draftToActiveFilters(draftFromQuery(location.search))
   );
-  const [sortBy, setSortBy] = useState<NodeSortBy>("tag");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
+  const [qualityState, setQualityState] = useState(() => initNodeQualityState(location.search));
+  const { applied: appliedQuality, sort: { sortBy, sortOrder } } = qualityState;
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<number>(() => readPageSize("nodes", PAGE_SIZE_OPTIONS, 200));
   const [selectedNodeHash, setSelectedNodeHash] = useState("");
@@ -311,10 +314,11 @@ export function NodesPage() {
   const subscriptions = subscriptionsQuery.data ?? [];
 
   const nodesQuery = useQuery({
-    queryKey: ["nodes", activeFilters, sortBy, sortOrder, page, pageSize],
+    queryKey: ["nodes", activeFilters, appliedQuality, sortBy, sortOrder, page, pageSize],
     queryFn: () =>
       listNodes({
         ...activeFilters,
+        quality: appliedQuality,
         sort_by: sortBy,
         sort_order: sortOrder,
         limit: pageSize,
@@ -486,32 +490,35 @@ export function NodesPage() {
     }
   };
 
-  const handleFilterChange = (key: keyof NodeFilterDraft, value: string) => {
-    setDraftFilters((prev) => {
-      const next = { ...prev, [key]: value };
-      setActiveFilters(draftToActiveFilters(next));
-      setSelectedNodeHash("");
-      setDrawerOpen(false);
-      setPage(0);
-      return next;
-    });
-  };
-
-  const resetFilters = () => {
-    setDraftFilters(defaultFilterDraft);
-    setActiveFilters(draftToActiveFilters(defaultFilterDraft));
+  const restartFilteredList = () => {
     setSelectedNodeHash("");
     setDrawerOpen(false);
     setPage(0);
   };
 
+  const handleFilterChange = (key: keyof NodeFilterDraft, value: string) => {
+    setDraftFilters((prev) => {
+      const next = { ...prev, [key]: value };
+      setActiveFilters(draftToActiveFilters(next));
+      restartFilteredList();
+      return next;
+    });
+  };
+
+  const applyQualityFilters = () => {
+    setQualityState(applyQualityDraft);
+    restartFilteredList();
+  };
+
+  const resetFilters = () => {
+    setDraftFilters(defaultFilterDraft);
+    setActiveFilters(draftToActiveFilters(defaultFilterDraft));
+    setQualityState(resetNodeQualityState);
+    restartFilteredList();
+  };
+
   const changeSort = (target: NodeSortBy) => {
-    if (sortBy === target) {
-      setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortBy(target);
-      setSortOrder("asc");
-    }
+    setQualityState((state) => changeNodeSort(state, target));
     setPage(0);
   };
 
@@ -575,6 +582,7 @@ export function NodesPage() {
         );
       },
     }),
+    ...createNodeQualityColumns(t, changeSort, (key) => sortIndicator(sortBy === key, sortOrder)),
     col.display({
       id: "reference_latency_ms",
       header: t("参考延迟"),
@@ -813,6 +821,11 @@ export function NodesPage() {
             </div>
           </div>
         </div>
+        <NodeQualityFilters
+          draft={qualityState.draft}
+          onChange={(draft) => setQualityState((state) => ({ ...state, draft }))}
+          onApply={applyQualityFilters}
+        />
       </Card>
 
       <Card className="nodes-table-card platform-cards-container subscriptions-table-card">

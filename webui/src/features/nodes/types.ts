@@ -1,10 +1,13 @@
+import type { NodeQualityFilters } from "../extQuality/nodeQueryParams";
+import type { NodeQualityFields } from "../extQuality/types";
+
 export type NodeTag = {
   subscription_id: string;
   subscription_name: string;
   tag: string;
 };
 
-export type NodeSummary = {
+export type NodeSummary = NodeQualityFields & {
   node_hash: string;
   created_at: string;
   enabled: boolean;
@@ -35,7 +38,7 @@ export type PageResponse<T> = {
   unique_healthy_egress_ips: number;
 };
 
-export type NodeSortBy = "tag" | "created_at" | "failure_count" | "region";
+export type NodeSortBy = "tag" | "created_at" | "failure_count" | "region" | "quality_score" | "quality_usage" | "quality_native";
 export type SortOrder = "asc" | "desc";
 
 export type NodeListFilters = {
@@ -51,6 +54,7 @@ export type NodeListFilters = {
 };
 
 export type NodeListQuery = NodeListFilters & {
+  quality?: NodeQualityFilters;
   sort_by?: NodeSortBy;
   sort_order?: SortOrder;
   limit?: number;

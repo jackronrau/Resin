@@ -43,4 +43,5 @@ export type NodeQualityFields = {
   quality_score: number | null;
   quality_usage: QualityUsage | null;
   quality_native: boolean | null;
+  quality_usage_disputed?: boolean | null;
 };
