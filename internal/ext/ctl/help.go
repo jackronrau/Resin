@@ -14,7 +14,7 @@ Commands
   ip list          List IP quality records
   ip show          Show details for an IP
   ip recheck       Queue an IP quality recheck
-  ip stats         Show queue and source statistics
+  ip stats         Show queue statistics and check-service status
   port list        List pinned ports
   port create      Pin an exit IP to a port
   port batch       Create multiple pinned ports

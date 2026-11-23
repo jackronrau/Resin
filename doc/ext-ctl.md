@@ -24,7 +24,7 @@ Commands with `--json` print JSON in place of the usual human-readable output.
 | `list` | Lists IP quality records. Filter by score (`--min-score`, `--max-score`), `--usage` (comma-separated), `--native` or `--non-native`, `--country`, `--asn`, or `--status`. Use `--sort`, `--order`, `--limit`, and `--offset` to order and page results. |
 | `show <ip>` | Shows the quality record and source details for an IP. |
 | `recheck <ip>` | Queues an asynchronous quality recheck for an IP. |
-| `stats` | Shows queue activity, record counts, and source status. |
+| `stats` | Shows queue activity, record counts, and check-service status. |
 
 ```sh
 resin ctl ip list --min-score 80 --usage residential,mobile --native \
@@ -83,6 +83,6 @@ Pinned SOCKS5 ports support TCP. In BitBrowser, set WebRTC to **Replace** or
 
 ```sh
 resin ctl config get --json
-resin ctl config get ipquality_sources.scamalytics.enabled
-resin ctl config set ipquality_sources.scamalytics.enabled=false
+resin ctl config get ipquality_service_url
+resin ctl config set ipquality_service_timeout=45s
 ```
