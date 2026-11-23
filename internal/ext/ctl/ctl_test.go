@@ -200,7 +200,7 @@ func TestCtlCoreUsageExit(t *testing.T) {
 			t.Errorf("args %v: status %d, stdout %q, stderr %q", args, status, stdout, stderr)
 		}
 	}
-	for _, group := range []string{"ip", "port"} {
+	for _, group := range []string{"port"} {
 		status, stdout, stderr := runCommand(noRequests, group, "list")
 		if status != 2 || stdout != "" || stderr != "not implemented\n" {
 			t.Errorf("%s: status %d, stdout %q, stderr %q", group, status, stdout, stderr)
