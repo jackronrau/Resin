@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Badge } from "../../components/ui/Badge";
 import { useI18n } from "../../i18n";
 import type { IpQualityPageState, IpQualitySortKey } from "./ipQualityPageState";
-import { mapIpQualitySummary } from "./mapping";
+import { mapIpQualitySummary, statusVariants } from "./mapping";
 import { nodesLink } from "./requests";
 import type { IpQualitySummary } from "./types";
 
@@ -15,7 +15,6 @@ type Props = {
 };
 
 const scoreVariants = { high: "success", medium: "warning", low: "danger", unrated: "muted" } as const;
-const statusVariants = { ok: "success", insufficient_sources: "warning", failed: "danger", pending: "muted" } as const;
 
 export function IpQualityTable({ rows, sort, onSort, onOpen }: Props) {
   const { t } = useI18n();

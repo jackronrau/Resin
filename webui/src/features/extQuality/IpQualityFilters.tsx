@@ -8,9 +8,16 @@ import { useI18n } from "../../i18n";
 import type { IpQualityFilters as Filters } from "./ipQualityPageState";
 import { statusKey, usageKey } from "./mapping";
 import { QUALITY_STATUSES, QUALITY_USAGES } from "./types";
+import type { QualityStatus } from "./types";
 import "./qualityFilters.css";
 
-export function IpQualityFilters({ onApply }: { onApply: (filters: Filters) => void }) {
+type Props = {
+  status?: QualityStatus;
+  onStatusChange: (status: QualityStatus | undefined) => void;
+  onApply: (filters: Filters) => void;
+};
+
+export function IpQualityFilters({ status, onStatusChange, onApply }: Props) {
   const { t } = useI18n();
   const [minScore, setMinScore] = useState<number>();
   const [maxScore, setMaxScore] = useState<number>();
@@ -22,7 +29,6 @@ export function IpQualityFilters({ onApply }: { onApply: (filters: Filters) => v
     const native = form.get("native");
     const country = String(form.get("country"));
     const asn = form.get("asn");
-    const status = form.get("status");
 
     onApply({
       min_score: minScore,
@@ -31,13 +37,14 @@ export function IpQualityFilters({ onApply }: { onApply: (filters: Filters) => v
       native: native === "" ? undefined : native === "true",
       country: country || undefined,
       asn: asn ? Number(asn) : undefined,
-      status: QUALITY_STATUSES.find((value) => value === status),
+      status,
     });
   }
 
   function reset() {
     setMinScore(undefined);
     setMaxScore(undefined);
+    onStatusChange(undefined);
     onApply({});
   }
 
@@ -75,7 +82,11 @@ export function IpQualityFilters({ onApply }: { onApply: (filters: Filters) => v
       </label>
       <label className="quality-filter">
         {t("状态")}
-        <Select name="status">
+        <Select
+          name="status"
+          value={status ?? ""}
+          onChange={(event) => onStatusChange(QUALITY_STATUSES.find((value) => value === event.target.value))}
+        >
           <option value="">{t("全部")}</option>
           {QUALITY_STATUSES.map((status) => <option key={status} value={status}>{t(statusKey(status))}</option>)}
         </Select>

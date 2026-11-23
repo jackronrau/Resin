@@ -1,54 +1,87 @@
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { useI18n } from "../../i18n";
-import { mapIpQualityStats, statusKey } from "./mapping";
-import { QUALITY_STATUSES } from "./types";
-import type { IpQualityStats } from "./types";
+import { mapIpQualityStats, statusKey, statusVariants } from "./mapping";
+import type { IpQualityStats, QualityStatus } from "./types";
 
-export function IpQualityStatsCard({ stats, isError }: { stats?: IpQualityStats; isError: boolean }) {
+type Props = {
+  stats?: IpQualityStats;
+  isError: boolean;
+  selectedStatus?: QualityStatus;
+  onStatusSelect: (status: QualityStatus) => void;
+};
+
+const serviceStates = {
+  normal: { variant: "success", label: "服务正常" },
+  abnormal: { variant: "danger", label: "服务异常" },
+  unknown: { variant: "muted", label: "—" },
+} as const;
+
+export function IpQualityStatsCard({ stats, isError, selectedStatus, onStatusSelect }: Props) {
   const { t } = useI18n();
   const view = stats && mapIpQualityStats(stats);
+  const service = view?.service;
 
   return (
     <Card className="ip-quality-stats platform-cards-container">
-      <div className="list-card-header"><h3>{t("检测队列")}</h3></div>
+      <div className="list-card-header ip-quality-stats-header">
+        <h3>{t("检测队列")}</h3>
+        {service && (
+          <Badge
+            className="ip-quality-service-status"
+            variant={serviceStates[service.state].variant}
+            title={service.error ?? undefined}
+          >
+            <span>{t(serviceStates[service.state].label)}</span>
+            <span>{service.hostname ?? "—"}</span>
+            <span>{t("上次健康检查 {{time}}", { time: service.lastHealthAt ?? "—" })}</span>
+            {service.state === "abnormal" && (
+              <span>{t("连续失败 {{count}} 次", { count: service.consecutiveFailures })}</span>
+            )}
+          </Badge>
+        )}
+      </div>
       {isError && <p className="callout callout-error" role="alert">{t("无法加载检测队列")}</p>}
       {!view && !isError && <p className="muted" role="status">{t("正在加载检测队列…")}</p>}
       {view && (
         <>
           <dl className="ip-quality-metrics">
-            <div><dt>{t("等待检测数")}</dt><dd>{view.queueLength}</dd></div>
+            <div>
+              <dt>{t("等待检测")}</dt>
+              <dd>
+                {view.queueLength}
+                <small>{t("高优先 {{high}} · 健康节点 {{healthy}} · 其他 {{other}}", view.queue)}</small>
+              </dd>
+            </div>
             <div><dt>{t("检测中")}</dt><dd>{view.inFlight}</dd></div>
             <div><dt>{t("本次启动已完成")}</dt><dd>{view.completed}</dd></div>
+            <div><dt>{t("检测失败")}</dt><dd>{view.failed}</dd></div>
           </dl>
-          <div className="ip-quality-stats-breakdown">
-            <section>
-              <h4>{t("队列优先级")}</h4>
-              <dl>
-                <div><dt>{t("高优先级")}</dt><dd>{view.queue.high}</dd></div>
-                <div><dt>{t("健康节点")}</dt><dd>{view.queue.healthy}</dd></div>
-                <div><dt>{t("其他")}</dt><dd>{view.queue.other}</dd></div>
-              </dl>
-            </section>
-            <section>
-              <h4>{t("状态")}</h4>
-              <dl>
-                {QUALITY_STATUSES.map((status) => (
-                  <div key={status}><dt>{t(statusKey(status))}</dt><dd>{view.statusCounts[status] ?? 0}</dd></div>
-                ))}
-              </dl>
-            </section>
-            <section className="ip-quality-service">
-              <h4>{t("检测服务")}</h4>
-              <div className="ip-quality-service-status">
-                {view.service.healthy === null ? <span className="muted">—</span> : (
-                  <Badge variant={view.service.healthy ? "success" : "danger"}>
-                    {t(view.service.healthy ? "服务正常" : "服务异常")}
-                  </Badge>
-                )}
-                <span className="muted">{t("连续失败 {{count}} 次", { count: view.service.consecutiveFailures })}</span>
-              </div>
-            </section>
+          <div className="ip-quality-distribution">
+            <div className="ip-quality-distribution-bar" aria-hidden="true">
+              {view.distribution.filter(({ count }) => count > 0).map(({ status, percent }) => (
+                <Badge
+                  key={status}
+                  variant={statusVariants[status]}
+                  className="ip-quality-distribution-segment"
+                  style={{ width: percent + "%" }}
+                />
+              ))}
+            </div>
+            <ul className="ip-quality-distribution-legend" aria-label={t("检测状态分布")}>
+              {view.distribution.map(({ status, count }, index) => (
+                <li key={status}>
+                  {index > 0 && <span aria-hidden="true">·</span>}
+                  <button
+                    type="button"
+                    aria-pressed={selectedStatus === status}
+                    onClick={() => onStatusSelect(status)}
+                  >
+                    <Badge variant={statusVariants[status]}>{t(statusKey(status))} {count}</Badge>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
         </>
       )}

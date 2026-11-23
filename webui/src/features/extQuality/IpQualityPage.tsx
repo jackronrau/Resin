@@ -11,10 +11,10 @@ import { IpQualityDetailDrawer } from "./IpQualityDetailDrawer";
 import { IpQualityFilters } from "./IpQualityFilters";
 import { IpQualityStatsCard } from "./IpQualityStatsCard";
 import { IpQualityTable } from "./IpQualityTable";
-import { initIpQualityPageState, setFilter, setPage, setPageSize, toListParams, toggleSort } from "./ipQualityPageState";
+import { initIpQualityPageState, setFilter, setPage, setPageSize, setStatusFilter, toListParams, toggleSort } from "./ipQualityPageState";
 import { isRecheckSettled, runRecheck } from "./recheck";
 import type { RecheckBaseline } from "./recheck";
-import type { IpQualitySummary } from "./types";
+import type { IpQualitySummary, QualityStatus } from "./types";
 import "./ipQualityPage.css";
 
 const PAGE_SIZE_KEY = "ext-ip-quality";
@@ -41,6 +41,7 @@ export function IpQualityPage() {
   const queryClient = useQueryClient();
   const { toasts, showToast, dismissToast } = useToast();
   const [listState, setListState] = useState(() => initIpQualityPageState(readPageSize(PAGE_SIZE_KEY, PAGE_SIZES, 20)));
+  const [draftStatus, setDraftStatus] = useState<QualityStatus>();
   const [selectedRow, setSelectedRow] = useState<IpQualitySummary>();
   const [pendingRechecks, setPendingRechecks] = useState(() => new Map<string, PendingRecheck>());
 
@@ -138,9 +139,21 @@ export function IpQualityPage() {
           <p className="module-description">{t("查看出口 IP 的质量评分、类型与检测进度。")}</p>
         </div>
       </header>
-      <IpQualityStatsCard stats={statsQuery.data} isError={statsQuery.isError} />
+      <IpQualityStatsCard
+        stats={statsQuery.data}
+        isError={statsQuery.isError}
+        selectedStatus={listState.filters.status}
+        onStatusSelect={(status) => {
+          setDraftStatus(status);
+          setListState((state) => setStatusFilter(state, status));
+        }}
+      />
       <Card className="filter-card platform-list-card platform-directory-card">
-        <IpQualityFilters onApply={(filters) => setListState((state) => setFilter(state, filters))} />
+        <IpQualityFilters
+          status={draftStatus}
+          onStatusChange={setDraftStatus}
+          onApply={(filters) => setListState((state) => setFilter(state, filters))}
+        />
       </Card>
       <Card className="ip-quality-list platform-cards-container subscriptions-table-card">
         <div className="list-card-header">

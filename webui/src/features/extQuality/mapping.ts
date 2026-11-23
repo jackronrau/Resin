@@ -20,6 +20,15 @@ const statusKeys = {
   failed: "检测失败",
 } as const satisfies Record<QualityStatus, LabelKey>;
 
+export const statusVariants = {
+  ok: "success",
+  insufficient_sources: "warning",
+  failed: "danger",
+  pending: "muted",
+} as const satisfies Record<QualityStatus, string>;
+
+const distributionOrder = ["ok", "insufficient_sources", "failed", "pending"] as const;
+
 const usageKeys = {
   mobile: "移动网络",
   hosting: "机房",
@@ -96,18 +105,38 @@ export function mapIpQualityDetail(detail: IpQualityDetail) {
   };
 }
 
+function serviceHostname(url: string) {
+  try {
+    return new URL(url).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
 export function mapIpQualityStats(stats: IpQualityStats) {
+  const counts = distributionOrder.map((status) => ({ status, count: stats.status_counts[status] ?? 0 }));
+  const total = counts.reduce((sum, { count }) => sum + count, 0);
+  const { service } = stats;
+  const abnormal = service.healthy === false || service.consecutive_failures > 0;
+
   return {
     queue: stats.queue,
     queueLength: stats.queue_length,
     inFlight: stats.in_flight,
     completed: stats.completed,
-    statusCounts: stats.status_counts,
+    failed: stats.status_counts.failed ?? 0,
+    distribution: counts.map((entry) => ({
+      ...entry,
+      percent: total === 0 ? 0 : (entry.count / total) * 100,
+    })),
     service: {
-      healthy: stats.service.healthy,
-      consecutiveFailures: stats.service.consecutive_failures,
+      state: abnormal ? "abnormal" : service.healthy === true ? "normal" : "unknown",
+      hostname: serviceHostname(service.url),
+      lastHealthAt: formatNsTimestamp(service.last_health_at_ns),
+      consecutiveFailures: service.consecutive_failures,
+      error: service.last_health_error ?? service.last_check_error,
     },
-  };
+  } as const;
 }
 
 export function mapNodeQuality(node: Partial<NodeQualityFields>) {
