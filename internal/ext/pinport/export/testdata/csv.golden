@@ -1,0 +1,3 @@
+label,host,port,user,pass,ip,country,timezone
+Office West,proxy.example.test,4001,Office West,tok3n,192.0.2.10,us,
+,proxy.example.test,4002,port-4002,tok3n,192.0.2.20,jp,
