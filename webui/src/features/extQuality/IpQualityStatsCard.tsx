@@ -38,20 +38,17 @@ export function IpQualityStatsCard({ stats, isError }: { stats?: IpQualityStats;
                 ))}
               </dl>
             </section>
-            {view.sources.length > 0 && (
-              <section className="ip-quality-sources">
-                <h4>{t("检测来源")}</h4>
-                <ul className="ip-quality-source-list">
-                  {view.sources.map(({ source, enabled, consecutiveFailures }) => (
-                    <li key={source}>
-                      <strong>{source}</strong>
-                      <Badge variant={enabled ? "success" : "muted"}>{t(enabled ? "启用" : "已禁用")}</Badge>
-                      <span className="muted">{t("连续失败 {{count}} 次", { count: consecutiveFailures })}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+            <section className="ip-quality-service">
+              <h4>{t("检测服务")}</h4>
+              <div className="ip-quality-service-status">
+                {view.service.healthy === null ? <span className="muted">—</span> : (
+                  <Badge variant={view.service.healthy ? "success" : "danger"}>
+                    {t(view.service.healthy ? "服务正常" : "服务异常")}
+                  </Badge>
+                )}
+                <span className="muted">{t("连续失败 {{count}} 次", { count: view.service.consecutiveFailures })}</span>
+              </div>
+            </section>
           </div>
         </>
       )}

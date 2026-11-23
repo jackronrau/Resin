@@ -89,23 +89,41 @@ export function IpQualityDetailDrawer({
           {view && (
             <>
               <section className="platform-drawer-section">
-                <h4>{t("各来源风险分")}</h4>
-                {view.riskRows.length ? (
-                  <dl className="ip-quality-risk-scores">
-                    {view.riskRows.map(({ source, value }) => (
-                      <div key={source}><dt>{source}</dt><dd>{value}</dd></div>
+                <h4>{t("检测摘要")}</h4>
+                <dl className="ip-quality-detail-fields">
+                  <div><dt>{t("风险分")}</dt><dd>{view.checkSummary.risk}</dd></div>
+                  <div><dt>{t("风险等级")}</dt><dd>{view.checkSummary.riskLevel}</dd></div>
+                  <div><dt>{t("信任分")}</dt><dd>{view.checkSummary.trust}</dd></div>
+                  <div><dt>{t("判定")}</dt><dd>{view.checkSummary.verdict}</dd></div>
+                </dl>
+              </section>
+              <section className="platform-drawer-section">
+                <h4>{t("检测来源")}</h4>
+                {view.sourceRows.length ? (
+                  <ul className="ip-quality-source-rows" role="list">
+                    {view.sourceRows.map(({ source, ok, status, latency, via, error }) => (
+                      <li key={source}>
+                        <h5>{source}</h5>
+                        <dl className="ip-quality-detail-fields">
+                          <div><dt>{t("结果")}</dt><dd>{t(ok ? "成功" : "失败")}</dd></div>
+                          <div><dt>{t("HTTP 状态")}</dt><dd>{status}</dd></div>
+                          <div><dt>{t("耗时")}</dt><dd>{latency}</dd></div>
+                          <div><dt>{t("访问方式")}</dt><dd>{via}</dd></div>
+                          <div className="ip-quality-source-error"><dt>{t("错误")}</dt><dd>{error}</dd></div>
+                        </dl>
+                      </li>
                     ))}
-                  </dl>
-                ) : <p className="muted">{t("暂无风险分")}</p>}
+                  </ul>
+                ) : <p className="muted">—</p>}
               </section>
               <section className="platform-drawer-section ip-quality-raw">
-                <h4>{t("来源原始数据")}</h4>
-                {view.rawEntries.length ? view.rawEntries.map(({ source, json }) => (
-                  <details key={source}>
-                    <summary>{source}</summary>
-                    <pre>{json}</pre>
+                <h4>{t("原始检测数据")}</h4>
+                {view.rawJson === null ? <p className="muted">—</p> : (
+                  <details>
+                    <summary>JSON</summary>
+                    <pre>{view.rawJson}</pre>
                   </details>
-                )) : <p className="muted">{t("暂无来源原始数据")}</p>}
+                )}
               </section>
             </>
           )}

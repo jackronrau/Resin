@@ -80,20 +80,20 @@ describe("pinned port display mapping", () => {
 
   it("uses the quality mapper for checked, partially checked and null summaries", () => {
     const checked = mapPinport(sampleList.items[0]).quality;
-    expect(checked).toEqual({ scoreDisplay: 87, scoreTier: "high", usageKey: "家宽", nativeKey: "近似原生" });
+    expect(checked).toEqual({ scoreDisplay: 87, scoreTier: "high", usageKey: "家宽", nativeKey: "原生" });
 
     const unchecked = mapPinport(sample).quality;
     expect(unchecked).toEqual({ scoreDisplay: "未检测", scoreTier: "unrated", usageKey: "未知", nativeKey: "未知" });
     expect(mapPinport({ ...sample, quality: { score: null, usage: null, native: null } }).quality).toEqual(unchecked);
     expect(mapPinport({ ...sample, quality: { score: null, usage: "other", native: null } }).quality).toEqual(unchecked);
     expect(mapPinport({ ...sample, quality: { score: 0, usage: null, native: false } }).quality).toEqual({
-      scoreDisplay: 0, scoreTier: "low", usageKey: "未知", nativeKey: "近似非原生",
+      scoreDisplay: 0, scoreTier: "low", usageKey: "未知", nativeKey: "非原生",
     });
 
     const mapped = mapPinportRecommendations(sampleRecommendations);
     expect(mapped.items[0]).toMatchObject({
       ip: "192.0.2.4", healthyNodes: 2, occupied: false, sameCountry: true, sameUsage: true,
-      quality: { scoreDisplay: 75, scoreTier: "medium", nativeKey: "近似非原生" },
+      quality: { scoreDisplay: 75, scoreTier: "medium", nativeKey: "非原生" },
     });
     expect(mapped.items[1]).toMatchObject({ occupied: true, quality: { nativeKey: "未知" } });
     expect(mapped.items[2].sameCountry).toBe(false);

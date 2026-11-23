@@ -44,7 +44,7 @@ export function statusKey(status: QualityStatus) {
 
 function nativeKey(native: boolean | null): LabelKey {
   if (native === null) return "未知";
-  return native ? "近似原生" : "近似非原生";
+  return native ? "原生" : "非原生";
 }
 
 export function mapIpQualitySummary(summary: IpQualitySummary) {
@@ -75,14 +75,24 @@ export function mapIpQualityList(page: PageResponse<IpQualitySummary>) {
 }
 
 export function mapIpQualityDetail(detail: IpQualityDetail) {
-  const raw = detail.raw ?? {};
+  const summary = detail.check_summary;
   return {
     ...mapIpQualitySummary(detail),
-    riskRows: (detail.risk_scores ?? []).map(({ source, value }) => ({ source, value })),
-    rawEntries: Object.keys(raw).sort().map((source) => ({
+    sourceRows: (detail.sources ?? []).map(({ source, ok, status, ms, via, error }) => ({
       source,
-      json: JSON.stringify(raw[source], null, 2),
+      ok,
+      status: status || "—",
+      latency: `${ms} ms`,
+      via: via || "—",
+      error: error || "—",
     })),
+    checkSummary: {
+      risk: summary?.risk ?? "—",
+      riskLevel: summary?.risk_level || "—",
+      trust: summary?.trust ?? "—",
+      verdict: summary?.verdict || "—",
+    },
+    rawJson: detail.raw === null ? null : JSON.stringify(detail.raw, null, 2),
   };
 }
 
@@ -93,11 +103,10 @@ export function mapIpQualityStats(stats: IpQualityStats) {
     inFlight: stats.in_flight,
     completed: stats.completed,
     statusCounts: stats.status_counts,
-    sources: Object.keys(stats.sources).sort().map((source) => ({
-      source,
-      enabled: stats.sources[source].enabled,
-      consecutiveFailures: stats.sources[source].consecutive_failures,
-    })),
+    service: {
+      healthy: stats.service.healthy,
+      consecutiveFailures: stats.service.consecutive_failures,
+    },
   };
 }
 

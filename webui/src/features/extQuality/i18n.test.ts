@@ -15,6 +15,36 @@ test("includes quality strings in both locales without differing upstream entrie
   }
 });
 
+test("translates native IP wording and the check detail and service labels", () => {
+  const zh = buildZhTranslations();
+  const labels = {
+    "原生 IP": "Native IP",
+    "原生": "Native",
+    "非原生": "Non-Native",
+    "检测摘要": "Check Summary",
+    "风险分": "Risk Score",
+    "风险等级": "Risk Level",
+    "信任分": "Trust Score",
+    "判定": "Verdict",
+    "检测来源": "Check Sources",
+    "结果": "Result",
+    "成功": "Success",
+    "失败": "Failed",
+    "HTTP 状态": "HTTP Status",
+    "耗时": "Latency",
+    "访问方式": "Via",
+    "错误": "Error",
+    "原始检测数据": "Raw Check Data",
+    "检测服务": "Check Service",
+    "服务正常": "Healthy",
+    "服务异常": "Unhealthy",
+  };
+  for (const [key, value] of Object.entries(labels)) {
+    expect(EN_TRANSLATIONS[key], key).toBe(value);
+    expect(zh[key], key).toBe(key);
+  }
+});
+
 test("provides dictionary entries for every label returned by the quality mappers", () => {
   const page = mapIpQualityList(list as PageResponse<IpQualitySummary>);
   const unscoredOk = mapIpQualitySummary({ ...list.items[0], status: "ok", usage: null, score: null });

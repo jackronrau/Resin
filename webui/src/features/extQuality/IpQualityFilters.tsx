@@ -58,11 +58,11 @@ export function IpQualityFilters({ onApply }: { onApply: (filters: Filters) => v
         />
       </label>
       <label className="quality-filter">
-        {t("原生 IP（近似）")}
+        {t("原生 IP")}
         <Select name="native">
           <option value="">{t("全部")}</option>
-          <option value="true">{t("近似原生")}</option>
-          <option value="false">{t("近似非原生")}</option>
+          <option value="true">{t("原生")}</option>
+          <option value="false">{t("非原生")}</option>
         </Select>
       </label>
       <label className="quality-filter">

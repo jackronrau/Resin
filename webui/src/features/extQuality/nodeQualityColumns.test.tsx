@@ -43,7 +43,7 @@ test("shows an em dash when the node has no pinned ports", () => {
 test("renders usage and native status in one IP type column with the disputed badge", () => {
   const html = renderColumns([]);
   expect(html).toContain("IP 类型");
-  expect(html).toContain("家宽 · 近似原生");
+  expect(html).toContain("家宽 · 原生");
   expect(html).toContain("有争议");
-  expect(html).not.toContain("原生 IP（近似）");
+  expect(html).not.toContain("原生 IP");
 });
