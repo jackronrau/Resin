@@ -96,33 +96,34 @@ test.each(["-1ns", "0s"])("rejects nonpositive reconcile interval %s", (ipqualit
   ]);
 });
 
-test.each(["0", "1.5s", "1h"])("accepts IP-API minimum interval %s", (min_interval) => {
-  const form = configToForm(defaults);
-  form.ipquality_sources.ip_api.min_interval = min_interval;
-  expect(validateForm(form)).toEqual([]);
+test.each([
+  "http://127.0.0.1:4000/checks///", "https://example.test/", "https://[::1]:4000",
+  "HTTPS://example.test:65536/a%3Fb%23c", "https://example.test:/a b", "https://example.test/%ff",
+  "https://例子.test", "https://[fe80::1%25Ethernet%201]/", "https://user:p@ss@host.test/",
+])("accepts service URL %j", (ipquality_service_url) => {
+  expect(validateForm({ ...configToForm(defaults), ipquality_service_url })).toEqual([]);
 });
 
-test.each(["-1ns", "1h1ns"])("rejects IP-API minimum interval %s", (min_interval) => {
-  const form = configToForm(defaults);
-  form.ipquality_sources.ip_api.min_interval = min_interval;
-  expect(validateForm(form)).toEqual([
-    { field: "ipquality_sources.ip_api.min_interval", message: "must be between 0s and 1h" },
+test.each([
+  "", "/relative", "//example.test", "http:///path", "https:example.test", "ftp://example.test",
+  "https://example.test/?", "https://example.test/?q=1", "https://example.test/#", "https://example.test/#fragment",
+  "https://:4000", "https://example.test:bad", "https://example.test:1:2", "https://example.test/%xy",
+  "https://%65xample.test", "https://example.test\\path", " https://example.test", "https://example.test/\n",
+  "https://[127.0.0.1]", "https://[::1", "https://[fe80::1%eth0]", "https://[fe80::1%25]",
+  "https://[fe80::1%25zone%00]", "https://user name@example.test",
+])("rejects service URL %j", (ipquality_service_url) => {
+  expect(validateForm({ ...configToForm(defaults), ipquality_service_url })).toEqual([
+    { field: "ipquality_service_url", message: "must be an absolute HTTP or HTTPS URL with a host and without a query or fragment" },
   ]);
 });
 
-test("requires a minimum of 10s for Scamalytics even when disabled", () => {
-  const form = configToForm(defaults);
-  form.ipquality_sources.scamalytics = { enabled: false, min_interval: "9s" };
-  expect(validateForm(form)).toEqual([
-    { field: "ipquality_sources.scamalytics.min_interval", message: "must be at least 10s" },
-  ]);
+test.each(["1s", "1000ms", "1.5s", "4m59.999999999s", "5m", "300s"])("accepts service timeout %s", (ipquality_service_timeout) => {
+  expect(validateForm({ ...configToForm(defaults), ipquality_service_timeout })).toEqual([]);
 });
 
-test("rejects unknown sources with the backend's source path", () => {
-  const form = configToForm(defaults);
-  const ipquality_sources = { ...form.ipquality_sources, unknown: { enabled: true, min_interval: "0s" } };
-  expect(validateForm({ ...form, ipquality_sources })).toEqual([
-    { field: "ipquality_sources.unknown", message: "unknown source" },
+test.each(["-1s", "0s", "999999999ns", "5m1ns", "6m"])("rejects out-of-range service timeout %s", (ipquality_service_timeout) => {
+  expect(validateForm({ ...configToForm(defaults), ipquality_service_timeout })).toEqual([
+    { field: "ipquality_service_timeout", message: "must be between 1s and 5m" },
   ]);
 });
 
@@ -130,10 +131,10 @@ test("reports unparseable duration fields at their own paths", () => {
   const form = configToForm(defaults);
   form.pinport_egress_probe_interval = "";
   form.ipquality_reconcile_interval = "xyz";
-  form.ipquality_sources.proxycheck.min_interval = "1d";
+  form.ipquality_service_timeout = "1d";
   expect(validateForm(form)).toEqual([
     { field: "pinport_egress_probe_interval", message: "invalid duration" },
     { field: "ipquality_reconcile_interval", message: "invalid duration" },
-    { field: "ipquality_sources.proxycheck.min_interval", message: "invalid duration" },
+    { field: "ipquality_service_timeout", message: "invalid duration" },
   ]);
 });

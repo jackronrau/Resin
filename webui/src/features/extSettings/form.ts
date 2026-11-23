@@ -1,5 +1,4 @@
-import { SOURCE_NAMES } from "./types";
-import type { Config, ConfigPatch, SourceConfig, SourceName } from "./types";
+import type { Config, ConfigPatch } from "./types";
 
 export type FormValues = Omit<Config,
   "pinport_port_start" | "pinport_port_end" | "pinport_client_allowlist" | "ipquality_workers"
@@ -12,18 +11,14 @@ export type FormValues = Omit<Config,
 
 const SCALAR_FIELDS = [
   "public_host", "pinport_port_start", "pinport_port_end", "pinport_exclude_from_pool",
-  "pinport_egress_probe_interval", "ipquality_workers", "ipquality_reconcile_interval",
+  "pinport_egress_probe_interval", "ipquality_workers", "ipquality_service_url",
+  "ipquality_service_timeout", "ipquality_reconcile_interval",
 ] as const;
 
 type ScalarFields = Pick<Config, (typeof SCALAR_FIELDS)[number]>;
-export type SourceField = `ipquality_sources.${SourceName}.enabled` | `ipquality_sources.${SourceName}.min_interval`;
-export type FormField = keyof ScalarFields | "pinport_client_allowlist" | SourceField;
+export type FormField = keyof Config;
 
-const FORM_FIELDS = new Set<string>([
-  ...SCALAR_FIELDS,
-  "pinport_client_allowlist",
-  ...SOURCE_NAMES.flatMap((name) => [`ipquality_sources.${name}.enabled`, `ipquality_sources.${name}.min_interval`]),
-]);
+const FORM_FIELDS = new Set<string>([...SCALAR_FIELDS, "pinport_client_allowlist"]);
 
 export type FieldError = { field: string | null; message: string };
 export type FormError = { field: FormField | null; message: string; allowlistIndex?: number };
@@ -36,12 +31,16 @@ export function allowlistEntries(text: string) {
 
 export function configToForm(config: Config): FormValues {
   return {
-    ...config,
+    public_host: config.public_host,
     pinport_port_start: String(config.pinport_port_start),
     pinport_port_end: String(config.pinport_port_end),
+    pinport_exclude_from_pool: config.pinport_exclude_from_pool,
+    pinport_egress_probe_interval: config.pinport_egress_probe_interval,
     pinport_client_allowlist: config.pinport_client_allowlist.join("\n"),
     ipquality_workers: String(config.ipquality_workers),
-    ipquality_sources: structuredClone(config.ipquality_sources),
+    ipquality_service_url: config.ipquality_service_url,
+    ipquality_service_timeout: config.ipquality_service_timeout,
+    ipquality_reconcile_interval: config.ipquality_reconcile_interval,
   };
 }
 
@@ -52,6 +51,7 @@ export function formToPatch(values: FormValues, snapshot: Config): ConfigPatch {
     pinport_port_start: Number(values.pinport_port_start),
     pinport_port_end: Number(values.pinport_port_end),
     ipquality_workers: Number(values.ipquality_workers),
+    ipquality_service_url: values.ipquality_service_url.replace(/\/+$/, ""),
   };
 
   function addChangedField<K extends keyof ScalarFields>(field: K) {
@@ -66,14 +66,6 @@ export function formToPatch(values: FormValues, snapshot: Config): ConfigPatch {
     patch.pinport_client_allowlist = allowlist;
   }
 
-  for (const name of SOURCE_NAMES) {
-    const current = values.ipquality_sources[name];
-    const original = snapshot.ipquality_sources[name];
-    const sourcePatch: Partial<SourceConfig> = {};
-    if (current.enabled !== original.enabled) sourcePatch.enabled = current.enabled;
-    if (current.min_interval !== original.min_interval) sourcePatch.min_interval = current.min_interval;
-    if (Object.keys(sourcePatch).length) (patch.ipquality_sources ??= {})[name] = sourcePatch;
-  }
   return patch;
 }
 

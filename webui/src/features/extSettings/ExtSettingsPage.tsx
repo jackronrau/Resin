@@ -13,16 +13,15 @@ import { ApiError } from "../../lib/api-client";
 import { extConfigApi } from "./api";
 import { allowlistEntries, configToForm, formToPatch, mapFieldError, parseBackendError } from "./form";
 import type { FormError, FormField, FormValues } from "./form";
-import { SOURCE_LABELS, translateFieldMessage } from "./i18n";
-import { SOURCE_NAMES } from "./types";
-import type { Config, SourceConfig, SourceName } from "./types";
+import { translateFieldMessage } from "./i18n";
+import type { Config } from "./types";
 import { validateForm } from "./validation";
 import "./extSettingsPage.css";
 
 const CONFIG_KEY = ["ext-config"] as const;
 
 type Draft = { baseline: Config; values: FormValues };
-type TextOption = Exclude<keyof FormValues, "ipquality_sources" | "pinport_exclude_from_pool" | "pinport_client_allowlist">;
+type TextOption = Exclude<keyof FormValues, "pinport_exclude_from_pool" | "pinport_client_allowlist">;
 
 function errorId(field: FormField) {
   return `ext-settings-${field}-error`;
@@ -118,16 +117,6 @@ export function ExtSettingsPage() {
       && !(field === "pinport_port_start" && error.field === "pinport_port_end"
         && error.message === "must be greater than or equal to pinport_port_start")
     )));
-  }
-
-  function updateSource<K extends keyof SourceConfig>(name: SourceName, key: K, value: SourceConfig[K]) {
-    update(`ipquality_sources.${name}.${key}`, (current) => ({
-      ...current,
-      ipquality_sources: {
-        ...current.ipquality_sources,
-        [name]: { ...current.ipquality_sources[name], [key]: value },
-      },
-    }));
   }
 
   function reset(event?: FormEvent<HTMLFormElement>) {
@@ -255,56 +244,12 @@ export function ExtSettingsPage() {
             <Card className="platform-list-card">
               <h3>{t("IP 质量检测")}</h3>
               <div className="form-grid">
+                {textField("ipquality_service_url", t("检测服务 URL"))}
+                {textField("ipquality_service_timeout", t("检测服务超时"), {
+                  help: t("可填 1s 至 5m。"),
+                })}
                 {textField("ipquality_workers", t("并发工作数"), { numeric: true })}
                 {textField("ipquality_reconcile_interval", t("对账间隔"))}
-              </div>
-              <h4 id="ext-settings-source-heading">{t("数据源")}</h4>
-              <div className="data-table-wrap ext-settings-table-wrap" role="region" aria-labelledby="ext-settings-source-heading" tabIndex={0}>
-                <table className="data-table ext-settings-table" aria-labelledby="ext-settings-source-heading">
-                  <thead>
-                    <tr>
-                      <th scope="col">{t("来源")}</th>
-                      <th scope="col">{t("启用")}</th>
-                      <th scope="col">{t("最小间隔")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {SOURCE_NAMES.map((name) => {
-                      const source = values.ipquality_sources[name];
-                      const label = t(SOURCE_LABELS[name]);
-                      const enabledField = `ipquality_sources.${name}.enabled` as const;
-                      const intervalField = `ipquality_sources.${name}.min_interval` as const;
-                      const enabledErrors = messages(enabledField);
-                      const intervalErrors = messages(intervalField);
-                      return (
-                        <tr key={name}>
-                          <th scope="row">{label}</th>
-                          <td>
-                            <Switch
-                              role="switch"
-                              aria-label={t("启用 {{source}}", { source: label })}
-                              checked={source.enabled}
-                              onChange={(event) => updateSource(name, "enabled", event.target.checked)}
-                              {...errorAttributes(enabledField, enabledErrors)}
-                            />
-                            <FieldMessages field={enabledField} errors={enabledErrors} />
-                          </td>
-                          <td>
-                            <Input
-                              aria-label={t("{{source}} 的最小间隔", { source: label })}
-                              value={source.min_interval}
-                              onChange={(event) => updateSource(name, "min_interval", event.target.value)}
-                              invalid={intervalErrors.length > 0}
-                              spellCheck={false}
-                              {...errorAttributes(intervalField, intervalErrors)}
-                            />
-                            <FieldMessages field={intervalField} errors={intervalErrors} />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
               </div>
             </Card>
             <div className="detail-actions ext-settings-actions">
