@@ -12,13 +12,13 @@ test("maps the snapshot into independently editable form values", () => {
   expect(form.pinport_port_end).toBe("20999");
   expect(form.ipquality_workers).toBe("4");
   expect(form.ipquality_service_url).toBe("https://ipc.dokit.lol");
-  expect(form.ipquality_service_timeout).toBe("30s");
+  expect(form.ipquality_service_timeout).toBe("1m0s");
   expect(form.pinport_client_allowlist).toBe("192.0.2.0/24\n2001:db8::/32");
   expect(formToPatch(form, snapshot)).toEqual({});
 
   form.ipquality_service_timeout = "1s";
   expect(formToPatch(form, snapshot)).toEqual({ ipquality_service_timeout: "1s" });
-  expect(snapshot.ipquality_service_timeout).toBe("30s");
+  expect(snapshot.ipquality_service_timeout).toBe("1m0s");
 });
 
 test("patches only changed fields and trims trailing URL slashes", () => {

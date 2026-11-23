@@ -26,7 +26,8 @@ func (s *Service) configureClient(url string, timeout time.Duration) {
 	if s.client == nil || s.serviceStats.URL != url {
 		s.serviceStats = ServiceStats{URL: url}
 		s.client = checkservice.New(url, timeout, s.opts.HTTPClient)
-		return
+	} else {
+		s.client.SetConfig(url, timeout)
 	}
-	s.client.SetConfig(url, timeout)
+	s.client.SetRetrySleep(s.opts.RetrySleep)
 }

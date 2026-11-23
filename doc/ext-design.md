@@ -55,7 +55,8 @@
 
 ### 3.2 检测服务与请求路径（R7 起）
 - 唯一数据来源：自有检测服务，默认地址 `https://ipc.dokit.lol`（`ipquality_service_url` 可配置）。只调用 `GET /check?ip=<ip>`（ippure、ipsuper、net_coffee 三源并发，单次约 6–9 秒）；不调用 `include=risk`（更慢，且不提供 `summary.risk`）。`GET /health` 用于统计页的服务可用性。
-- 请求由 Resin 主机**直接发出**，不经节点：服务按 `ip` 参数查询，与调用方 IP 无关。超时 `ipquality_service_timeout`（默认 30s）。
+- 请求由 Resin 主机**直接发出**，不经节点：服务按 `ip` 参数查询，与调用方 IP 无关。每次尝试的超时由 `ipquality_service_timeout` 控制（默认 60s）。
+- `/check` 遇到 HTTP 429/502/503/504、传输错误或单次尝试超时，最多重试两次，依次等待 2s 和 5s，各乘以 0.8–1.2 的随机系数。429/503 响应的整数秒 `Retry-After` 与退避时间取较大值，等待最多 30s。父请求取消或超时会立即终止检测。`/health` 只尝试一次。
 - 响应为 schema v2：顶层 `ok`、`complete`、`requested`、`summary`、`sources.<name>{ok,status,ms,via,error,data}`。样本见 `internal/ext/ipquality` 的 `testdata/`（来源：`/var/lib/eenv-agent/testdata/ipc-samples/`）。
 - 原来的七个自建数据源（proxycheck、Scamalytics、StopForumSpam、DNSBL、ip-api、ip2location、RDAP）及其配置、限速器全部删除。
 
@@ -176,7 +177,7 @@
 - `pinport_exclude_from_pool`（默认 true）
 - `pinport_egress_probe_interval`（默认 5m）
 - `pinport_client_allowlist`（CIDR 列表，空=不限制）
-- `ipquality_workers`（默认 4）、`ipquality_service_url`（默认 `https://ipc.dokit.lol`）、`ipquality_service_timeout`（默认 30s）；R7 删除各数据源启用开关与限速
+- `ipquality_workers`（默认 4）、`ipquality_service_url`（默认 `https://ipc.dokit.lol`）、`ipquality_service_timeout`（默认 60s）；R7 删除各数据源启用开关与限速
 - `ipquality_failed_retry_interval`（默认 15m，允许 1m–24h，含边界，支持热更新）
 
 R7b 中，周期 reconcile 仅在 `failed` 记录距 `checked_at` 已达到重试间隔，且最近一次 `/health` 检查未显示服务不健康时重新入队。手动重测仍可直接触发，启动扫描仍仅将没有质量记录的出口 IP 入队。

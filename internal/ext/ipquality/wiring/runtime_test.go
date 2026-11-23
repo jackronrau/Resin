@@ -77,8 +77,30 @@ func TestWiringHotReloadAppliesConfig(t *testing.T) {
 	second := addTestNode(pool, 2, "enabled", netip.Addr{})
 	firstCheck, secondCheck := make(chan string, 1), make(chan string, 1)
 	firstURL := blockingCheckService(t, firstCheck)
-	secondURL := blockingCheckService(t, secondCheck)
-	rt := newTestRuntime(t, pool, Options{})
+	secondServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			io.WriteString(w, `{"ok":true}`)
+			return
+		}
+		secondCheck <- r.URL.Query().Get("ip")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(secondServer.Close)
+	secondURL := secondServer.URL
+	timeouts := make(chan time.Duration, 2)
+	client := secondServer.Client()
+	transport := client.Transport
+	client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/check" {
+			var remaining time.Duration
+			if deadline, ok := req.Context().Deadline(); ok {
+				remaining = time.Until(deadline)
+			}
+			timeouts <- remaining
+		}
+		return transport.RoundTrip(req)
+	})
+	rt := newTestRuntime(t, pool, Options{HTTPClient: client})
 	if _, err := rt.ext.Config.Patch(fmt.Appendf(nil,
 		`{"ipquality_workers":1,"ipquality_service_url":%q}`, firstURL)); err != nil {
 		t.Fatal(err)
@@ -86,6 +108,9 @@ func TestWiringHotReloadAppliesConfig(t *testing.T) {
 	rt.Start()
 	if got := receive(t, firstCheck); got != firstIP.String() {
 		t.Fatalf("startup request for %s, want %s", got, firstIP)
+	}
+	if timeout := receive(t, timeouts); timeout <= time.Second {
+		t.Fatalf("initial request deadline is in %v, want more than 1s", timeout)
 	}
 	nextIP := netip.MustParseAddr("192.0.2.2")
 	pool.UpdateNodeEgressIP(second.Hash, &nextIP, nil)
@@ -100,6 +125,9 @@ func TestWiringHotReloadAppliesConfig(t *testing.T) {
 	if got := receive(t, secondCheck); got != nextIP.String() {
 		t.Fatalf("new endpoint received %s, want %s", got, nextIP)
 	}
+	if timeout := receive(t, timeouts); timeout <= 0 || timeout > time.Second {
+		t.Fatalf("reloaded request deadline is in %v, want a deadline within 1s", timeout)
+	}
 	deadline := time.After(5 * time.Second)
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
@@ -109,16 +137,21 @@ func TestWiringHotReloadAppliesConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		if after.Service.URL == secondURL && after.InFlight == 1 && after.Completed == 1 &&
-			after.Service.ConsecutiveFailures == 1 && after.Service.LastCheckError != nil {
+			after.Service.ConsecutiveFailures == 1 && after.Service.LastCheckError != nil &&
+			strings.Contains(*after.Service.LastCheckError, "HTTP status 400 (after 1 attempt)") {
 			break
 		}
 		select {
 		case <-deadline:
-			t.Fatalf("expected second request to time out with updated timeout: %+v", after)
+			t.Fatalf("expected the new endpoint's rejection to finish the second check: %+v", after)
 		case <-ticker.C:
 		}
 	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestWiringHotReloadAppliesFailedRetryInterval(t *testing.T) {
 	check := make(chan string, 1)

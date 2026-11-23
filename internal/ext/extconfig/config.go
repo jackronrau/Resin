@@ -32,7 +32,7 @@ func Default() *Config {
 		PinportClientAllowlist:       []string{},
 		IPQualityWorkers:             4,
 		IPQualityServiceURL:          "https://ipc.dokit.lol",
-		IPQualityServiceTimeout:      config.Duration(30 * time.Second),
+		IPQualityServiceTimeout:      config.Duration(60 * time.Second),
 		IPQualityReconcileInterval:   config.Duration(time.Minute),
 		IPQualityFailedRetryInterval: config.Duration(15 * time.Minute),
 	}

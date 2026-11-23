@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -86,7 +87,10 @@ func newTestService(t *testing.T, view *fakeView, configure func(*Options), hand
 	mux.HandleFunc("GET /check", handler)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	opts := Options{Store: records, Nodes: view, Workers: 1, ServiceURL: server.URL, HTTPClient: server.Client()}
+	opts := Options{
+		Store: records, Nodes: view, Workers: 1, ServiceURL: server.URL, HTTPClient: server.Client(),
+		RetrySleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
+	}
 	if configure != nil {
 		configure(&opts)
 	}
@@ -227,7 +231,7 @@ func TestFailedCheckRetriesOnNextReconcile(t *testing.T) {
 	var checks atomic.Int32
 	s, records, db := newTestService(t, view, func(opts *Options) { opts.Clock = clock },
 		func(w http.ResponseWriter, _ *http.Request) {
-			if checks.Add(1) == 1 {
+			if checks.Add(1) <= 3 {
 				http.Error(w, "unavailable", http.StatusServiceUnavailable)
 				return
 			}
@@ -245,8 +249,8 @@ func TestFailedCheckRetriesOnNextReconcile(t *testing.T) {
 	}
 	record, err := records.Get(testIP.String())
 	must(t, err)
-	if record.Status != store.StatusFailed {
-		t.Fatalf("status = %s, want failed", record.Status)
+	if record.Status != store.StatusFailed || checks.Load() != 3 {
+		t.Fatalf("before reconcile: status = %s, checks = %d; want failed after 3 requests", record.Status, checks.Load())
 	}
 	view.put(node.Hash{1}, netip.Addr{}, false, false)
 	clock.advance(t, time.Minute)
@@ -260,8 +264,86 @@ func TestFailedCheckRetriesOnNextReconcile(t *testing.T) {
 	}
 	record, err = records.Get(testIP.String())
 	must(t, err)
-	if record.Status != store.StatusOK || checks.Load() != 2 {
+	if record.Status != store.StatusOK || checks.Load() != 4 {
 		t.Fatalf("after reconcile: status = %s, checks = %d", record.Status, checks.Load())
+	}
+}
+
+type countingRecordStore struct {
+	RecordStore
+	upserts int
+}
+
+func (s *countingRecordStore) Upsert(record store.Record) error {
+	s.upserts++
+	return s.RecordStore.Upsert(record)
+}
+
+func TestCheckRetriesTransient503CountsOnce(t *testing.T) {
+	var writes countingRecordStore
+	var hits atomic.Int32
+	s, records, db := newTestService(t, &fakeView{}, func(opts *Options) {
+		writes.RecordStore = opts.Store
+		opts.Store = &writes
+	}, func(w http.ResponseWriter, _ *http.Request) {
+		if hits.Add(1) <= 5 {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		io.WriteString(w, okCheck)
+	})
+	must(t, store.Migrate(db))
+
+	written, err := s.check(t.Context(), testIP)
+	if !written || err == nil || writes.upserts != 1 || hits.Load() != 3 {
+		t.Fatalf("first check: written=%t, error=%v, upserts=%d, hits=%d; want one failed write after three requests", written, err, writes.upserts, hits.Load())
+	}
+	stats, err := s.Stats()
+	must(t, err)
+	if stats.Service.ConsecutiveFailures != 1 || stats.Service.LastCheckError == nil {
+		t.Fatalf("first check stats = %+v; want one failure and a last check error", stats.Service)
+	}
+
+	written, err = s.check(t.Context(), testIP)
+	must(t, err)
+	record, err := records.Get(testIP.String())
+	must(t, err)
+	stats, err = s.Stats()
+	must(t, err)
+	if !written || record.Status != store.StatusOK || writes.upserts != 2 || hits.Load() != 6 {
+		t.Fatalf("second check: written=%t, status=%s, upserts=%d, hits=%d; want OK with two total writes and six requests", written, record.Status, writes.upserts, hits.Load())
+	}
+	if stats.Service.ConsecutiveFailures != 0 || stats.Service.LastCheckError != nil {
+		t.Fatalf("second check stats = %+v; want cleared check failures", stats.Service)
+	}
+}
+
+func TestCheckRetryExhaustedCountsOneFailure(t *testing.T) {
+	var writes countingRecordStore
+	var hits atomic.Int32
+	s, records, db := newTestService(t, &fakeView{}, func(opts *Options) {
+		writes.RecordStore = opts.Store
+		opts.Store = &writes
+	}, func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		http.Error(w, "error code: 1102", http.StatusServiceUnavailable)
+	})
+	must(t, store.Migrate(db))
+
+	written, err := s.check(t.Context(), testIP)
+	if !written || err == nil || writes.upserts != 1 || hits.Load() != 3 {
+		t.Fatalf("check: written=%t, error=%v, upserts=%d, hits=%d; want one failed write after three requests", written, err, writes.upserts, hits.Load())
+	}
+	record, err := records.Get(testIP.String())
+	must(t, err)
+	if record.Status != store.StatusFailed {
+		t.Fatalf("status = %s; want failed", record.Status)
+	}
+	stats, err := s.Stats()
+	must(t, err)
+	if stats.Service.ConsecutiveFailures != 1 || stats.Service.LastCheckError == nil ||
+		!strings.Contains(*stats.Service.LastCheckError, "error code: 1102") || !strings.Contains(*stats.Service.LastCheckError, "(after 3 attempts)") {
+		t.Fatalf("stats = %+v, check error = %v; want one failure with the 503 response and attempt count", stats.Service, err)
 	}
 }
 

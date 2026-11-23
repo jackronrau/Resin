@@ -7,7 +7,7 @@
   "pinport_client_allowlist": [],
   "ipquality_workers": 4,
   "ipquality_service_url": "https://ipc.dokit.lol",
-  "ipquality_service_timeout": "30s",
+  "ipquality_service_timeout": "1m0s",
   "ipquality_reconcile_interval": "1m0s",
   "ipquality_failed_retry_interval": "15m0s"
 }
