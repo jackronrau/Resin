@@ -184,9 +184,87 @@ func TestNodeListQualityFields(t *testing.T) {
 		delete(item, "quality_score")
 		delete(item, "quality_usage")
 		delete(item, "quality_native")
+		delete(item, "pinned_ports")
 	}
 	if upstream := getPage(t, f.upstream, ""); !reflect.DeepEqual(page, upstream) {
-		t.Errorf("extended page differs from upstream after removing quality fields")
+		t.Errorf("extended page differs from upstream after removing extension fields")
+	}
+}
+
+func TestNodeListPinnedPorts(t *testing.T) {
+	f := newFixture(t)
+	page := getPage(t, f.handler, "")
+	assertField(t, page, "pinned_ports", "[]", "[]", "[]", "[]", "[]", "[]", "[]", "[]")
+
+	var calls [][]string
+	sharedPorts := []int{4003, 4001}
+	restore := nodelist.SetPinnedPortLookup(func(ips []string) map[string][]int {
+		calls = append(calls, slices.Clone(ips))
+		return map[string][]int{
+			"192.0.2.1": sharedPorts,
+			"192.0.2.3": {4002},
+		}
+	})
+	t.Cleanup(restore)
+	page = getPage(t, f.handler, "")
+	assertTags(t, page, "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel")
+	assertField(t, page, "pinned_ports", "[4001,4003]", "[]", "[4002]", "[]", "[4001,4003]", "[]", "[]", "[]")
+	if len(calls) != 1 {
+		t.Fatalf("pinned port lookup calls = %v, want one", calls)
+	}
+	gotIPs := slices.Sorted(slices.Values(calls[0]))
+	wantIPs := []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5", "192.0.2.6"}
+	if !slices.Equal(gotIPs, wantIPs) {
+		t.Errorf("pinned port lookup IPs = %v, want %v", gotIPs, wantIPs)
+	}
+	if !slices.Equal(sharedPorts, []int{4003, 4001}) {
+		t.Errorf("lookup ports were modified: %v", sharedPorts)
+	}
+}
+
+func TestNodeListHasPinnedPortFilter(t *testing.T) {
+	f := newFixture(t)
+	page := getPage(t, f.handler, "has_pinned_port=true")
+	if page.Total != 0 || page.UniqueEgressIPs != 0 || page.UniqueHealthyEgressIPs != 0 {
+		t.Errorf("with no lookup, got %+v, want no matches", page)
+	}
+	assertTags(t, getPage(t, f.handler, "has_pinned_port=false"), "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel")
+
+	restore := nodelist.SetPinnedPortLookup(func([]string) map[string][]int {
+		return map[string][]int{"192.0.2.1": {4001}, "192.0.2.3": {4002}}
+	})
+	t.Cleanup(restore)
+	for _, tc := range []struct {
+		query                  string
+		tags                   []string
+		total, unique, healthy int
+	}{
+		{"has_pinned_port=true", []string{"alpha", "charlie", "echo"}, 3, 2, 1},
+		{"has_pinned_port=false", []string{"bravo", "delta", "foxtrot", "golf", "hotel"}, 5, 4, 4},
+		{"has_pinned_port=true&limit=1&offset=1", []string{"charlie"}, 3, 2, 1},
+		{"has_pinned_port=true&quality_usage=residential&sort_by=failure_count&sort_order=desc&limit=1", []string{"echo"}, 2, 1, 1},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			page := getPage(t, f.handler, tc.query)
+			assertTags(t, page, tc.tags...)
+			if page.Total != tc.total || page.UniqueEgressIPs != tc.unique || page.UniqueHealthyEgressIPs != tc.healthy {
+				t.Errorf("total, unique IPs, healthy IPs = %d, %d, %d, want %d, %d, %d",
+					page.Total, page.UniqueEgressIPs, page.UniqueHealthyEgressIPs, tc.total, tc.unique, tc.healthy)
+			}
+		})
+	}
+	for _, value := range []string{"1", "t", "TRUE", "", "maybe"} {
+		query := "has_pinned_port=" + value
+		t.Run(query, func(t *testing.T) {
+			rec := requestNodes(f.handler, query, true)
+			var body api.ErrorResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != http.StatusBadRequest || body.Error.Code != "INVALID_ARGUMENT" || body.Error.Message != "has_pinned_port: must be true or false" {
+				t.Errorf("status %d, error %+v, want 400 INVALID_ARGUMENT and the has_pinned_port error", rec.Code, body.Error)
+			}
+		})
 	}
 }
 

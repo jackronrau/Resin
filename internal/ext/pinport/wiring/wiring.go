@@ -13,6 +13,7 @@ import (
 
 	"github.com/Resinat/Resin/internal/ext/extapi"
 	"github.com/Resinat/Resin/internal/ext/extconfig"
+	"github.com/Resinat/Resin/internal/ext/ipquality/nodelist"
 	ipqualitystore "github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/ext/pinport"
 	"github.com/Resinat/Resin/internal/ext/pinport/pinportapi"
@@ -67,11 +68,12 @@ const (
 
 // Runtime owns the service and its installed callbacks.
 type Runtime struct {
-	service       *pinport.Service
-	restoreFilter func()
-	restoreHint   func()
-	closeOnce     sync.Once
-	closeErr      error
+	service             *pinport.Service
+	restorePinnedLookup func()
+	restoreFilter       func()
+	restoreHint         func()
+	closeOnce           sync.Once
+	closeErr            error
 }
 
 // Start loads the service and installs its callbacks after listeners are started.
@@ -131,6 +133,25 @@ func Start(ctx context.Context, d Deps) (_ *Runtime, err error) {
 	if err := afterStep(serviceLoaded); err != nil {
 		return nil, err
 	}
+	r.restorePinnedLookup = nodelist.SetPinnedPortLookup(func(ips []string) map[string][]int {
+		parsed := make(map[string]netip.Addr, len(ips))
+		addrs := make([]netip.Addr, 0, len(ips))
+		for _, ip := range ips {
+			if addr, err := netip.ParseAddr(ip); err == nil {
+				addr = addr.Unmap()
+				parsed[ip] = addr
+				addrs = append(addrs, addr)
+			}
+		}
+		byAddr := service.PinnedPortsByIP(addrs)
+		ports := make(map[string][]int, len(byAddr))
+		for ip, addr := range parsed {
+			if bound, ok := byAddr[addr]; ok {
+				ports[ip] = bound
+			}
+		}
+		return ports
+	})
 
 	cfg := d.Config
 	router := d.Router
@@ -178,6 +199,9 @@ func (r *Runtime) Close() error {
 		return nil
 	}
 	r.closeOnce.Do(func() {
+		if r.restorePinnedLookup != nil {
+			r.restorePinnedLookup()
+		}
 		if r.restoreFilter != nil {
 			r.restoreFilter()
 		}

@@ -105,6 +105,7 @@
 - `POST /api/v1/ext/ip-quality/{ip}/actions/recheck`：手动重测（异步，返回 202）。
 - `GET /api/v1/ext/ip-quality/stats`：队列长度、已完成数、各状态计数、各源可用性。
 - 节点列表扩展：在现有节点列表响应中附加质量摘要字段（`quality_score`、`quality_usage`、`quality_native`），并支持按这些字段过滤/排序（实现方式：扩展层查询后合并，或在节点 API 中注入可选的 enricher；核心改动登记 PATCHES.md）。
+- 节点列表的 `pinned_ports` 按升序列出出口 IP 绑定的端口（含停用绑定），无绑定时返回 `[]`。`has_pinned_port=true` 筛选有绑定的节点，`false` 筛选无绑定的节点。仅接受这两个值，筛选先于分页和出口 IP 去重计数。
 
 ---
 

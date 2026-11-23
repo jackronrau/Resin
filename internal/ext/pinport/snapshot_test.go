@@ -3,6 +3,7 @@ package pinport_test
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -50,6 +51,25 @@ func TestSnapshotReplaceAndGet(t *testing.T) {
 	}
 	if got := requireBinding(t, &snapshot, second.Port); got != before {
 		t.Fatalf("unchanged binding became %+v, want %+v", got, before)
+	}
+}
+
+func TestSnapshotPortsByIP(t *testing.T) {
+	var snapshot pinport.Snapshot
+	missingIP := netip.MustParseAddr("192.0.2.3")
+	unrequestedIP := netip.MustParseAddr("192.0.2.4")
+	snapshot.Replace([]pinport.Binding{
+		{ID: "higher", Port: 20003, IP: boundIP, Enabled: true},
+		{ID: "lower", Port: 20001, IP: boundIP},
+		{ID: "disabled-only", Port: 20002, IP: otherIP},
+		{ID: "unrequested", Port: 20004, IP: unrequestedIP, Enabled: true},
+	})
+	ports := snapshot.PortsByIP([]netip.Addr{boundIP, otherIP, boundIP, missingIP})
+	if len(ports) != 2 || !slices.Equal(ports[boundIP], []int{20001, 20003}) || !slices.Equal(ports[otherIP], []int{20002}) {
+		t.Errorf("PortsByIP = %v, want only %v:[20001 20003] and %v:[20002]", ports, boundIP, otherIP)
+	}
+	if ports := snapshot.PortsByIP(nil); len(ports) != 0 {
+		t.Errorf("PortsByIP(nil) = %v, want no matches", ports)
 	}
 }
 

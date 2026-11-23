@@ -2,9 +2,12 @@ package wiring
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -13,11 +16,13 @@ import (
 
 	"github.com/Resinat/Resin/internal/ext/extconfig"
 	"github.com/Resinat/Resin/internal/ext/extstate"
+	"github.com/Resinat/Resin/internal/ext/ipquality/nodelist"
 	ipqualitystore "github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/ext/pinport/store"
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/probe"
 	"github.com/Resinat/Resin/internal/routing"
+	"github.com/Resinat/Resin/internal/service"
 	"github.com/Resinat/Resin/internal/subscription"
 	"github.com/Resinat/Resin/internal/testutil"
 	"github.com/Resinat/Resin/internal/topology"
@@ -238,6 +243,50 @@ func TestStartInstallsCallbacksAfterLoad(t *testing.T) {
 	}
 }
 
+func (f *fixture) assertNodeListPinnedPorts(t *testing.T, want ...string) {
+	t.Helper()
+	ext := nodelist.New(ipqualitystore.New(f.deps.DB))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil)
+	rec := httptest.NewRecorder()
+	nodes := []service.NodeSummary{{EgressIP: boundIP.String()}, {EgressIP: otherIP.String()}, {EgressIP: "invalid"}}
+	if !ext.ServeNodeList(rec, req, nodes, func([]service.NodeSummary, string, string) {}) || rec.Code != http.StatusOK {
+		t.Fatalf("node list status = %d, body %s", rec.Code, rec.Body)
+	}
+	var page struct {
+		Items []struct {
+			PinnedPorts json.RawMessage `json:"pinned_ports"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, item := range page.Items {
+		got = append(got, string(item.PinnedPorts))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("node list pinned ports = %v, want %v", got, want)
+	}
+}
+
+func TestStartInstallsPinnedPortLookup(t *testing.T) {
+	f := newFixture(t)
+	disabled := store.Row{ID: "disabled-port", Port: f.binding.Port - 1, IP: otherIP}
+	if err := store.Insert(t.Context(), f.deps.DB, disabled); err != nil {
+		t.Fatal(err)
+	}
+	f.assertNodeListPinnedPorts(t, "[]", "[]", "[]")
+	r := f.start(t)
+	f.assertNodeListPinnedPorts(t, fmt.Sprintf("[%d]", f.binding.Port), fmt.Sprintf("[%d]", disabled.Port), "[]")
+	if r.Service().IsOccupiedIP(otherIP) {
+		t.Error("disabled binding marked its IP as occupied")
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.assertNodeListPinnedPorts(t, "[]", "[]", "[]")
+}
+
 func TestCloseRestoresCallbacksAndStopsListeners(t *testing.T) {
 	f := newFixture(t)
 	r := f.start(t)
@@ -325,6 +374,7 @@ func TestStartFailureCleanup(t *testing.T) {
 				t.Errorf("config subscriptions = %d started, %d canceled, want one each", f.config.subscribed, f.config.unsubscribed)
 			}
 			f.assertPreviousCallbacks(t)
+			f.assertNodeListPinnedPorts(t, "[]", "[]", "[]")
 			f.assertReleased(t)
 		})
 	}
