@@ -49,15 +49,13 @@ function nativeKey(native: boolean | null): LabelKey {
 
 export function mapIpQualitySummary(summary: IpQualitySummary) {
   const score = summary.status === "ok" ? summary.score : null;
-  const statusLabel = statusKey(summary.status);
-  const missingScoreKey = summary.status === "ok" ? "未知" : statusLabel;
   const asn = summary.asn === null ? null : `AS${summary.asn}`;
 
   return {
     ip: summary.ip,
     status: summary.status,
-    statusKey: statusLabel,
-    scoreDisplay: score ?? missingScoreKey,
+    statusKey: statusKey(summary.status),
+    scoreDisplay: score,
     scoreTier: scoreTier(score),
     usageKey: usageKey(summary.usage),
     usageDisputed: summary.usage_disputed,

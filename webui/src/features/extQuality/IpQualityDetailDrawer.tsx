@@ -65,6 +65,7 @@ export function IpQualityDetailDrawer({
           <div>
             <h3 id="ip-quality-detail-title">{t("IP 质量详情")}</h3>
             <p className="mono">{ip}</p>
+            {view && <p className="ip-quality-checked-at">{t("检测时间")} {view.checkedAt ?? "—"}</p>}
           </div>
           <div className="drawer-header-actions">
             <Button

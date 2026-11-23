@@ -1,9 +1,12 @@
+import { formatDateTime } from "../../lib/time";
+
 export function nsToDate(ns: number): Date | null {
   return ns === 0 ? null : new Date(ns / 1_000_000);
 }
 
 export function formatNsTimestamp(ns: number): string | null {
-  return nsToDate(ns)?.toISOString() ?? null;
+  const date = nsToDate(ns);
+  return date ? formatDateTime(date.toISOString()) : null;
 }
 
 export function formatScore(score: number): string {

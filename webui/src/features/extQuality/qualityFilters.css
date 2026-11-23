@@ -1,0 +1,71 @@
+.quality-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.node-quality-filters {
+  margin-top: 0.75rem;
+}
+
+.quality-filter {
+  flex: 1 1 120px;
+  min-width: 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary, var(--text-muted));
+}
+
+.quality-filter :is(.input, .select) {
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 8px;
+  font-size: 0.875rem;
+}
+
+.quality-filter-usage {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.quality-filter-usage legend {
+  margin-bottom: 0.25rem;
+  padding: 0;
+}
+
+.quality-filter-usage .checkbox-group {
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  min-height: 32px;
+}
+
+.quality-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.quality-filter-actions .btn-sm {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 0.75rem;
+  gap: 0.25rem;
+}
+
+@media (max-width: 768px) {
+  .nodes-page {
+    contain: inline-size;
+  }
+
+  .nodes-page .filter-card .list-card-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

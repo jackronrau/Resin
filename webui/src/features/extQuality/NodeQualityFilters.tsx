@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n";
 import { usageKey } from "./mapping";
 import type { NodeQualityFilters as QualityFilters } from "./nodeQueryParams";
 import { QUALITY_USAGES } from "./types";
-import "./nodeQualityFilters.css";
+import "./qualityFilters.css";
 
 type Props = {
   draft: QualityFilters;
@@ -18,14 +18,14 @@ export function NodeQualityFilters({ draft, onChange, onApply }: Props) {
 
   return (
     <form
-      className="node-quality-filters"
+      className="quality-filters node-quality-filters"
       aria-label={t("节点 IP 质量")}
       onSubmit={(event) => {
         event.preventDefault();
         onApply();
       }}
     >
-      <label className="node-quality-filter">
+      <label className="quality-filter">
         {t("最低质量分")}
         <Input
           type="number"
@@ -36,7 +36,7 @@ export function NodeQualityFilters({ draft, onChange, onApply }: Props) {
           onChange={(event) => onChange({ ...draft, minScore: event.target.value === "" ? undefined : event.target.valueAsNumber })}
         />
       </label>
-      <label className="node-quality-filter">
+      <label className="quality-filter">
         {t("最高质量分")}
         <Input
           type="number"
@@ -47,7 +47,21 @@ export function NodeQualityFilters({ draft, onChange, onApply }: Props) {
           onChange={(event) => onChange({ ...draft, maxScore: event.target.value === "" ? undefined : event.target.valueAsNumber })}
         />
       </label>
-      <fieldset className="node-quality-filter node-quality-usage-filter">
+      <label className="quality-filter">
+        {t("原生 IP（近似）")}
+        <Select
+          value={draft.native === undefined ? "" : String(draft.native)}
+          onChange={(event) => {
+            const value = event.target.value;
+            onChange({ ...draft, native: value === "" ? undefined : value === "true" });
+          }}
+        >
+          <option value="">{t("全部")}</option>
+          <option value="true">{t("近似原生")}</option>
+          <option value="false">{t("近似非原生")}</option>
+        </Select>
+      </label>
+      <fieldset className="quality-filter quality-filter-usage">
         <legend>{t("IP 类型")}</legend>
         <div className="checkbox-group">
           {QUALITY_USAGES.map((usage) => (
@@ -68,21 +82,9 @@ export function NodeQualityFilters({ draft, onChange, onApply }: Props) {
           ))}
         </div>
       </fieldset>
-      <label className="node-quality-filter">
-        {t("原生 IP（近似）")}
-        <Select
-          value={draft.native === undefined ? "" : String(draft.native)}
-          onChange={(event) => {
-            const value = event.target.value;
-            onChange({ ...draft, native: value === "" ? undefined : value === "true" });
-          }}
-        >
-          <option value="">{t("全部")}</option>
-          <option value="true">{t("近似原生")}</option>
-          <option value="false">{t("近似非原生")}</option>
-        </Select>
-      </label>
-      <Button type="submit" size="sm" variant="secondary">{t("应用质量筛选")}</Button>
+      <div className="quality-filter-actions">
+        <Button type="submit" size="sm" variant="secondary">{t("应用质量筛选")}</Button>
+      </div>
     </form>
   );
 }
