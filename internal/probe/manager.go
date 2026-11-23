@@ -22,6 +22,9 @@ import (
 // This is injectable for testing.
 type Fetcher func(hash node.Hash, url string) (netutil.OutboundHTTPResult, error)
 
+// EgressIntervalHint provides an optional shorter egress probe interval for a node.
+type EgressIntervalHint func(hash node.Hash, entry *node.NodeEntry) (time.Duration, bool)
+
 // ProbeConfig configures the ProbeManager.
 // Field names align 1:1 with RuntimeConfig to prevent mis-wiring.
 type ProbeConfig struct {
@@ -68,6 +71,7 @@ type ProbeManager struct {
 	taskStates     *xsync.Map[probeTaskKey, *probeTaskState]
 
 	maxEgressTestInterval           func() time.Duration
+	egressIntervalHint              atomic.Pointer[EgressIntervalHint]
 	maxLatencyTestInterval          func() time.Duration
 	maxAuthorityLatencyTestInterval func() time.Duration
 	latencyTestURL                  func() string
@@ -284,6 +288,18 @@ func (m *ProbeManager) SetOnProbeEvent(fn func(kind string)) {
 	m.onProbeEvent = fn
 }
 
+// SetEgressIntervalHint swaps the per-node interval hint. Nil clears it.
+func (m *ProbeManager) SetEgressIntervalHint(fn EgressIntervalHint) EgressIntervalHint {
+	var next *EgressIntervalHint
+	if fn != nil {
+		next = &fn
+	}
+	if previous := m.egressIntervalHint.Swap(next); previous != nil {
+		return *previous
+	}
+	return nil
+}
+
 // Start launches the background probe workers.
 func (m *ProbeManager) Start() {
 	m.wg.Add(1)
@@ -487,10 +503,17 @@ func (m *ProbeManager) scanEgress() {
 			return true // skip nil outbound
 		}
 
-		// Check if due: lastAttempt + interval - lookahead <= now.
+		nodeInterval := interval
+		if hint := m.egressIntervalHint.Load(); hint != nil {
+			if d, ok := (*hint)(h, entry); ok && d > 0 && d < interval {
+				nodeInterval = d
+			}
+		}
+
+		// Check if due: lastAttempt + nodeInterval - lookahead <= now.
 		lastCheck := entry.LastEgressUpdateAttempt.Load()
 		if lastCheck > 0 {
-			nextDue := time.Unix(0, lastCheck).Add(interval).Add(-lookahead)
+			nextDue := time.Unix(0, lastCheck).Add(nodeInterval).Add(-lookahead)
 			if now.Before(nextDue) {
 				return true // not yet due
 			}
