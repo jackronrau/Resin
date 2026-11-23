@@ -93,6 +93,14 @@ func (s *Store) RetryIPs() ([]string, error) {
 		StatusPending, StatusFailed)
 }
 
+// ReconcileRetryIPs returns all pending IPs and failed IPs checked before
+// failedBeforeNS, ordered by IP. A nil cutoff selects only pending IPs.
+func (s *Store) ReconcileRetryIPs(failedBeforeNS *int64) ([]string, error) {
+	return s.queryIPs(`SELECT ip FROM ext_ip_quality
+		WHERE status = ? OR (status = ? AND checked_at_ns < ?)
+		ORDER BY ip`, StatusPending, StatusFailed, failedBeforeNS)
+}
+
 func (s *Store) queryIPs(query string, args ...any) ([]string, error) {
 	rows, err := s.db.Query(query, args...)
 	if err != nil {

@@ -61,7 +61,8 @@ func New(stateDir string, pool *topology.GlobalNodePool, opts Options) (*Runtime
 		Store: records, Nodes: newNodeView(pool), PinnedIPChecker: isPinned,
 		Clock: reconcileClock{config: ext.Config}, Workers: cfg.IPQualityWorkers,
 		ServiceURL: cfg.IPQualityServiceURL, ServiceTimeout: cfg.IPQualityServiceTimeout.Std(),
-		HTTPClient: opts.HTTPClient,
+		FailedRetryInterval: cfg.IPQualityFailedRetryInterval.Std(),
+		HTTPClient:          opts.HTTPClient,
 	})
 	r := &Runtime{ext: ext, service: quality}
 	ipqapi.Register(ext.Registry, records, quality, isPinned)
@@ -95,7 +96,8 @@ func (r *Runtime) Start() {
 func (r *Runtime) onConfigChanged(old, next *extconfig.Config) {
 	if old.IPQualityWorkers == next.IPQualityWorkers &&
 		old.IPQualityServiceURL == next.IPQualityServiceURL &&
-		old.IPQualityServiceTimeout == next.IPQualityServiceTimeout {
+		old.IPQualityServiceTimeout == next.IPQualityServiceTimeout &&
+		old.IPQualityFailedRetryInterval == next.IPQualityFailedRetryInterval {
 		return
 	}
 	r.mu.RLock()
