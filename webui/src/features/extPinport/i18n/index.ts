@@ -1,5 +1,6 @@
 import { qualityCommonZhToEn } from "../../extQuality/i18n/common";
 import { PINPORT_EXPORT_FORMATS, PINPORT_EXPORT_NOTICE, PINPORT_EXPORT_NOTICE_EN } from "../formats";
+import { s5ZhToEn } from "./s5";
 
 type FormatDescription = (typeof PINPORT_EXPORT_FORMATS)[number]["description"];
 
@@ -10,6 +11,7 @@ const exportDescriptions = Object.fromEntries(
 export const EXT_PINPORT_ZH_TO_EN = {
   ...qualityCommonZhToEn,
   ...exportDescriptions,
+  ...s5ZhToEn,
   [PINPORT_EXPORT_NOTICE]: PINPORT_EXPORT_NOTICE_EN,
   "—": "—",
   "固定端口": "Pinned Ports",
