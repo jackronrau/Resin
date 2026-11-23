@@ -9,6 +9,7 @@ export type Config = {
   ipquality_service_url: string;
   ipquality_service_timeout: string;
   ipquality_reconcile_interval: string;
+  ipquality_failed_retry_interval: string;
 };
 
 export type ConfigPatch = Partial<Config>;

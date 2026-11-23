@@ -41,6 +41,15 @@ test("omits a URL edit that only adds trailing slashes", () => {
   expect(formToPatch(form, defaults)).toEqual({});
 });
 
+test("prefills the failed retry interval and patches it only when changed", () => {
+  const form = configToForm(defaults);
+  expect(form.ipquality_failed_retry_interval).toBe("15m0s");
+  expect(formToPatch(form, defaults)).toEqual({});
+
+  form.ipquality_failed_retry_interval = "30m";
+  expect(formToPatch(form, defaults)).toEqual({ ipquality_failed_retry_interval: "30m" });
+});
+
 test("drops blank allowlist lines and keeps the textarea line numbers", () => {
   const form = configToForm(defaults);
   form.pinport_client_allowlist = "\n192.0.2.0/24\r\n   \n2001:db8::/32\n";
@@ -61,6 +70,8 @@ test.each([
   ["ipquality_service_url: must be an absolute HTTP or HTTPS URL with a host and without a query or fragment",
     "ipquality_service_url", "must be an absolute HTTP or HTTPS URL with a host and without a query or fragment"],
   ["ipquality_service_timeout: must be between 1s and 5m", "ipquality_service_timeout", "must be between 1s and 5m"],
+  ["ipquality_failed_retry_interval: must be between 1m and 24h",
+    "ipquality_failed_retry_interval", "must be between 1m and 24h"],
 ])("maps backend error %j to its input", (text, field, message) => {
   const parsed = parseBackendError(text);
   expect(parsed).toEqual({ field, message });
@@ -82,6 +93,11 @@ test.each([
   "unrecognized_setting: unknown field",
 ])("keeps unmapped backend error %j at form level", (text) => {
   expect(mapFieldError(parseBackendError(text))).toEqual({ field: null, message: text });
+});
+
+test("renders the failed retry interval field", () => {
+  expect(pageSource).toContain('textField("ipquality_failed_retry_interval"');
+  expect(pageSource).toContain('t("失败重试间隔")');
 });
 
 test("provides English for each page translation key", () => {

@@ -96,6 +96,16 @@ test.each(["-1ns", "0s"])("rejects nonpositive reconcile interval %s", (ipqualit
   ]);
 });
 
+test.each(["1m", "60s", "15m", "24h"])("accepts failed retry interval %s", (ipquality_failed_retry_interval) => {
+  expect(validateForm({ ...configToForm(defaults), ipquality_failed_retry_interval })).toEqual([]);
+});
+
+test.each(["59s", "0s", "-1m", "24h1ns", "25h"])("rejects failed retry interval %s", (ipquality_failed_retry_interval) => {
+  expect(validateForm({ ...configToForm(defaults), ipquality_failed_retry_interval })).toEqual([
+    { field: "ipquality_failed_retry_interval", message: "must be between 1m and 24h" },
+  ]);
+});
+
 test.each([
   "http://127.0.0.1:4000/checks///", "https://example.test/", "https://[::1]:4000",
   "HTTPS://example.test:65536/a%3Fb%23c", "https://example.test:/a b", "https://example.test/%ff",
@@ -131,10 +141,12 @@ test("reports unparseable duration fields at their own paths", () => {
   const form = configToForm(defaults);
   form.pinport_egress_probe_interval = "";
   form.ipquality_reconcile_interval = "xyz";
+  form.ipquality_failed_retry_interval = "invalid";
   form.ipquality_service_timeout = "1d";
   expect(validateForm(form)).toEqual([
     { field: "pinport_egress_probe_interval", message: "invalid duration" },
     { field: "ipquality_reconcile_interval", message: "invalid duration" },
+    { field: "ipquality_failed_retry_interval", message: "invalid duration" },
     { field: "ipquality_service_timeout", message: "invalid duration" },
   ]);
 });

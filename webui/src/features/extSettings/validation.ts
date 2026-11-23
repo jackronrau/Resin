@@ -121,6 +121,9 @@ export function validateForm(values: FormValues): FieldError[] {
   duration("ipquality_reconcile_interval", values.ipquality_reconcile_interval, (ns) => (
     ns <= 0n ? "must be greater than 0s" : undefined
   ));
+  duration("ipquality_failed_retry_interval", values.ipquality_failed_retry_interval, (ns) => (
+    ns < 60n * SECOND || ns > 24n * HOUR ? "must be between 1m and 24h" : undefined
+  ));
 
   if (!validServiceURL(values.ipquality_service_url)) {
     add("ipquality_service_url", "must be an absolute HTTP or HTTPS URL with a host and without a query or fragment");

@@ -12,7 +12,7 @@ export type FormValues = Omit<Config,
 const SCALAR_FIELDS = [
   "public_host", "pinport_port_start", "pinport_port_end", "pinport_exclude_from_pool",
   "pinport_egress_probe_interval", "ipquality_workers", "ipquality_service_url",
-  "ipquality_service_timeout", "ipquality_reconcile_interval",
+  "ipquality_service_timeout", "ipquality_reconcile_interval", "ipquality_failed_retry_interval",
 ] as const;
 
 type ScalarFields = Pick<Config, (typeof SCALAR_FIELDS)[number]>;
@@ -41,6 +41,7 @@ export function configToForm(config: Config): FormValues {
     ipquality_service_url: config.ipquality_service_url,
     ipquality_service_timeout: config.ipquality_service_timeout,
     ipquality_reconcile_interval: config.ipquality_reconcile_interval,
+    ipquality_failed_retry_interval: config.ipquality_failed_retry_interval,
   };
 }
 
