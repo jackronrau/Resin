@@ -37,5 +37,8 @@ known conflict points.
 | `cmd/resin/app_runtime.go` | `resinApp.pinport`, `buildNetworkServers`, `shutdown` | start pinned-port wiring and close it before the shared extension database | R4b |
 | `cmd/resin/pinport_wiring_test.go` | `TestResinAppPinportWiring`, `TestResinAppPinportStartupFailureReleasesListener` | verify restored listeners, authenticated CONNECT, routing exclusion, probe hints, and startup failure cleanup | R4b |
 | `cmd/resin/app_runtime.go` | `buildNetworkServers` | mount pinned-port management routes and supply the GeoIP country lookup | R4d |
+| `webui/src/app/routes.tsx` | `AppRoutes` | register the pinned-port and extension settings page routes | R5 |
+| `webui/src/components/AppShell.tsx` | `navItems` | link to pinned ports and extension settings from the side menu | R5 |
+| `webui/src/i18n/translations.ts` | `EXACT_ZH_TO_EN` | include pinned-port and extension settings translations in both locales | R5 |
 
 Upstream base: v1.4.1 (`8e9f74e`).

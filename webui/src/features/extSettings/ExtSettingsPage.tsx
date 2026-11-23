@@ -13,7 +13,7 @@ import { ApiError } from "../../lib/api-client";
 import { extConfigApi } from "./api";
 import { allowlistEntries, configToForm, formToPatch, mapFieldError, parseBackendError } from "./form";
 import type { FormError, FormField, FormValues } from "./form";
-import { settingsTranslator, SOURCE_LABELS, translateFieldMessage } from "./i18n";
+import { SOURCE_LABELS, translateFieldMessage } from "./i18n";
 import { SOURCE_NAMES } from "./types";
 import type { Config, SourceConfig, SourceName } from "./types";
 import { validateForm } from "./validation";
@@ -76,8 +76,7 @@ function TextField({ field, label, value, onChange, errors, help, numeric }: Tex
 }
 
 export function ExtSettingsPage() {
-  const { isEnglish } = useI18n();
-  const t = settingsTranslator(isEnglish);
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const { toasts, showToast, dismissToast } = useToast();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -211,7 +210,7 @@ export function ExtSettingsPage() {
               </div>
             </Card>
             <Card className="platform-list-card">
-              <h3>{t("固定端口")}</h3>
+              <h3>{t("固定端口配置")}</h3>
               <div className="form-grid">
                 {textField("pinport_port_start", t("起始端口"), { numeric: true })}
                 {textField("pinport_port_end", t("结束端口"), { numeric: true })}
@@ -254,7 +253,7 @@ export function ExtSettingsPage() {
               </div>
             </Card>
             <Card className="platform-list-card">
-              <h3>{t("IP 质量")}</h3>
+              <h3>{t("IP 质量检测")}</h3>
               <div className="form-grid">
                 {textField("ipquality_workers", t("并发工作数"), { numeric: true })}
                 {textField("ipquality_reconcile_interval", t("对账间隔"))}

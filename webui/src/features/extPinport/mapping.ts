@@ -6,7 +6,7 @@ import { sortSwitchHistory } from "./portDrawerLogic";
 import type { ItemsResponse, PageResponse, Pinport, PinportQuality, PinportRecommendation, PinportStatus } from "./types";
 
 export const PINPORT_STATUS_BADGES = {
-  active: { statusVariant: "success", statusKey: "运行中" },
+  active: { statusVariant: "success", statusKey: "端口运行中" },
   degraded: { statusVariant: "warning", statusKey: "已降级" },
   down: { statusVariant: "danger", statusKey: "不可用" },
   disabled: { statusVariant: "muted", statusKey: "已禁用" },

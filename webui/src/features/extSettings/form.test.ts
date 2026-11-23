@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import defaults from "../../../../internal/ext/extconfig/testdata/default.json";
+import i18next from "../../i18n";
 import pageSource from "./ExtSettingsPage.tsx?raw";
 import { allowlistEntries, configToForm, formToPatch, mapFieldError, parseBackendError } from "./form";
-import { EXT_SETTINGS_ZH_TO_EN, settingsTranslator, SOURCE_LABELS } from "./i18n";
+import { EXT_SETTINGS_ZH_TO_EN, SOURCE_LABELS } from "./i18n";
 
 test("maps the snapshot into independently editable form values", () => {
   const snapshot = { ...defaults, pinport_client_allowlist: ["192.0.2.0/24", "2001:db8::/32"] };
@@ -81,5 +82,6 @@ test("provides English for each page translation key and source name", () => {
     expect(EXT_SETTINGS_ZH_TO_EN, key).toHaveProperty([key], expect.any(String));
     expect(EXT_SETTINGS_ZH_TO_EN[key as keyof typeof EXT_SETTINGS_ZH_TO_EN]).not.toBe("");
   }
-  expect(settingsTranslator(true)("第 {{line}} 行：{{message}}", { line: 3, message: "Invalid IP" })).toBe("Line 3: Invalid IP");
+  const t = i18next.getFixedT("en-US");
+  expect(t("第 {{line}} 行：{{message}}", { line: 3, message: "Invalid IP" })).toBe("Line 3: Invalid IP");
 });

@@ -38,8 +38,8 @@ export function PinnedPortsTable({
             <th scope="col">{t("质量")}</th>
             <th scope="col">{t("健康节点数")}</th>
             <th scope="col">{t("当前连接数")}</th>
-            <th scope="col">{t("上传流量")}</th>
-            <th scope="col">{t("下载流量")}</th>
+            <th scope="col">{t("上传字节数")}</th>
+            <th scope="col">{t("下载字节数")}</th>
             <th scope="col">{t("备注")}</th>
             <th scope="col">{t("监听错误")}</th>
             <th scope="col">{t("操作")}</th>
@@ -99,7 +99,7 @@ export function PinnedPortsTable({
                     disabled={actionsDisabled}
                     onClick={() => onToggleEnabled(port.id, !port.enabled)}
                   >
-                    {t(port.enabled ? "停用" : "启用")}
+                    {t(port.enabled ? "停用" : "启用端口")}
                   </Button>
                   <Button size="sm" variant="danger" disabled={actionsDisabled} onClick={() => onDelete(port.id, port.port)}>
                     {t("删除")}
