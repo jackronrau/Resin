@@ -141,9 +141,7 @@ func newFixture(t *testing.T) *fixture {
 
 func reserveExtTestPort(t *testing.T) int {
 	t.Helper()
-	// Use a range separate from the service and pinportapi test binaries.
-	const portStart, portEnd = 4600, 4999
-	for port := portEnd; port >= portStart; port-- {
+	for port := 4999; port >= 4000; port-- {
 		listener, err := net.Listen("tcp4", net.JoinHostPort(listenHost, strconv.Itoa(port)))
 		if err == nil {
 			if err := listener.Close(); err != nil {
@@ -152,7 +150,7 @@ func reserveExtTestPort(t *testing.T) int {
 			return port
 		}
 	}
-	t.Fatalf("no free loopback test ports in %d–%d", portStart, portEnd)
+	t.Fatal("no free loopback test ports in 4000–4999")
 	return 0
 }
 
