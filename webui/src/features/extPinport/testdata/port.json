@@ -1,0 +1,22 @@
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "port": 4000,
+  "ip": "192.0.2.2",
+  "label": "Keep me",
+  "force_shared": false,
+  "enabled": true,
+  "preferred_node_hash": "",
+  "created_at_ns": 1760000000000000000,
+  "updated_at_ns": 1760000010000000000,
+  "last_switched_at_ns": 1760000010000000000,
+  "switch_history": [
+    { "from_ip": "192.0.2.1", "to_ip": "192.0.2.2", "at_ns": 1760000010000000000 }
+  ],
+  "status": "degraded",
+  "healthy_nodes": 1,
+  "active_connections": 0,
+  "bytes_up": 0,
+  "bytes_down": 0,
+  "country": "ca",
+  "quality": null
+}

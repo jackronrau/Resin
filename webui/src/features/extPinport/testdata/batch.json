@@ -1,0 +1,44 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "port": 4001,
+      "ip": "192.0.2.4",
+      "label": "Work Profile-1",
+      "force_shared": false,
+      "enabled": true,
+      "preferred_node_hash": "",
+      "created_at_ns": 1760000001000000000,
+      "updated_at_ns": 1760000001000000000,
+      "last_switched_at_ns": null,
+      "switch_history": [],
+      "status": "degraded",
+      "healthy_nodes": 1,
+      "active_connections": 0,
+      "bytes_up": 0,
+      "bytes_down": 0,
+      "country": "us",
+      "quality": { "score": 91, "usage": "residential", "native": true }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "port": 4002,
+      "ip": "192.0.2.3",
+      "label": "Work Profile-2",
+      "force_shared": false,
+      "enabled": true,
+      "preferred_node_hash": "",
+      "created_at_ns": 1760000001000000000,
+      "updated_at_ns": 1760000001000000000,
+      "last_switched_at_ns": null,
+      "switch_history": [],
+      "status": "degraded",
+      "healthy_nodes": 1,
+      "active_connections": 0,
+      "bytes_up": 0,
+      "bytes_down": 0,
+      "country": "us",
+      "quality": { "score": 86, "usage": "residential", "native": true }
+    }
+  ]
+}
