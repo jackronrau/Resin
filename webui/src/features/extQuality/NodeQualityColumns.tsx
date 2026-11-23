@@ -1,8 +1,11 @@
 import { createColumnHelper } from "@tanstack/react-table";
+import { Fragment } from "react";
+import { Link } from "react-router-dom";
 import { Badge } from "../../components/ui/Badge";
 import type { NodeSummary } from "../nodes/types";
 import { mapNodeQuality } from "./mapping";
 import type { NodeQualitySort } from "./nodeQueryParams";
+import { usageNativeText } from "./qualityText";
 
 type QualitySortKey = NodeQualitySort["sort_by"];
 
@@ -38,16 +41,27 @@ export function createNodeQualityColumns(
       id: "quality_usage",
       header: sortHeader("quality_usage", "IP 类型"),
       cell: ({ row }) => (
-        <>
-          {t(mapNodeQuality(row.original).usageKey)}
-          {row.original.quality_usage_disputed && <Badge variant="warning">{t("有争议")}</Badge>}
-        </>
+        <span style={{ whiteSpace: "nowrap" }}>
+          {usageNativeText(t, mapNodeQuality(row.original))}
+          {row.original.quality_usage_disputed && <> <Badge variant="warning">{t("有争议")}</Badge></>}
+        </span>
       ),
     }),
     col.display({
-      id: "quality_native",
-      header: sortHeader("quality_native", "原生 IP（近似）"),
-      cell: ({ row }) => t(mapNodeQuality(row.original).nativeKey),
+      id: "pinned_ports",
+      header: () => t("绑定端口"),
+      cell: ({ row }) => {
+        const ports = row.original.pinned_ports;
+        if (ports.length === 0) return "—";
+        return ports.map((port, index) => (
+          <Fragment key={port}>
+            {index > 0 && ", "}
+            <Link to={`/pinned-ports?port=${port}`} onClick={(event) => event.stopPropagation()}>
+              <Badge>{port}</Badge>
+            </Link>
+          </Fragment>
+        ));
+      },
     }),
   ];
 }

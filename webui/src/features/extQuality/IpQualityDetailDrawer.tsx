@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { useI18n } from "../../i18n";
+import { NodeS5Actions } from "../extPinport/NodeS5Actions";
 import { mapIpQualityDetail } from "./mapping";
 import type { IpQualityDetail } from "./types";
 
@@ -39,7 +40,9 @@ export function IpQualityDetailDrawer({
     }
     if (event.key !== "Tab") return;
 
-    const controls = event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), summary");
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>(
+      "a[href], button:not(:disabled), input:not(:disabled), summary",
+    );
     const first = controls[0];
     const last = controls[controls.length - 1];
     if (event.target === (event.shiftKey ? first : last)) {
@@ -82,29 +85,32 @@ export function IpQualityDetailDrawer({
         {isRecheckPending && <p className="muted" role="status">{t("等待重测结果…")}</p>}
         {isError && <p className="callout callout-error" role="alert">{t("无法加载 IP 质量详情")}</p>}
         {!view && !isError && <p className="muted" role="status">{t("正在加载 IP 质量详情…")}</p>}
-        {view && (
-          <div className="platform-drawer-layout">
-            <section className="platform-drawer-section">
-              <h4>{t("各来源风险分")}</h4>
-              {view.riskRows.length ? (
-                <dl className="ip-quality-risk-scores">
-                  {view.riskRows.map(({ source, value }) => (
-                    <div key={source}><dt>{source}</dt><dd>{value}</dd></div>
-                  ))}
-                </dl>
-              ) : <p className="muted">{t("暂无风险分")}</p>}
-            </section>
-            <section className="platform-drawer-section ip-quality-raw">
-              <h4>{t("来源原始数据")}</h4>
-              {view.rawEntries.length ? view.rawEntries.map(({ source, json }) => (
-                <details key={source}>
-                  <summary>{source}</summary>
-                  <pre>{json}</pre>
-                </details>
-              )) : <p className="muted">{t("暂无来源原始数据")}</p>}
-            </section>
-          </div>
-        )}
+        <div className="platform-drawer-layout">
+          {view && (
+            <>
+              <section className="platform-drawer-section">
+                <h4>{t("各来源风险分")}</h4>
+                {view.riskRows.length ? (
+                  <dl className="ip-quality-risk-scores">
+                    {view.riskRows.map(({ source, value }) => (
+                      <div key={source}><dt>{source}</dt><dd>{value}</dd></div>
+                    ))}
+                  </dl>
+                ) : <p className="muted">{t("暂无风险分")}</p>}
+              </section>
+              <section className="platform-drawer-section ip-quality-raw">
+                <h4>{t("来源原始数据")}</h4>
+                {view.rawEntries.length ? view.rawEntries.map(({ source, json }) => (
+                  <details key={source}>
+                    <summary>{source}</summary>
+                    <pre>{json}</pre>
+                  </details>
+                )) : <p className="muted">{t("暂无来源原始数据")}</p>}
+              </section>
+            </>
+          )}
+          <NodeS5Actions ip={ip} />
+        </div>
       </Card>
     </div>
   );

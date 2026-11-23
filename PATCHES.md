@@ -43,5 +43,8 @@ known conflict points.
 | `cmd/resin/main.go` | `main` | dispatch the `ctl` subcommand to `internal/ext/ctl` | R6 |
 | `cmd/resin/ctl.go` | `runCtl` | connect the CLI to the process streams and environment | R6 |
 | `cmd/resin/ctl_test.go` | `TestCtlMainEntry` | verify CLI dispatch and exit status through the binary entry point | R6 |
+| `webui/src/features/nodes/types.ts` | `NodeSummary` | expose pinned port numbers on node summaries | R5b |
+| `webui/src/features/nodes/api.ts` | `normalizeNode` | default omitted or null pinned ports to an empty list | R5b |
+| `webui/src/features/nodes/NodesPage.tsx` | `NodesPage` | add SOCKS5 actions with a same-node list hint to the operations section | R5b |
 
 Upstream base: v1.4.1 (`8e9f74e`).

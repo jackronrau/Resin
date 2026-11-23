@@ -19,6 +19,7 @@ import { formatDateTime, formatRelativeTime } from "../../lib/time";
 import { createNodeQualityColumns } from "../extQuality/NodeQualityColumns";
 import { NodeQualityFilters } from "../extQuality/NodeQualityFilters";
 import { applyQualityDraft, changeNodeSort, initNodeQualityState, resetNodeQualityState } from "../extQuality/nodeQualityState";
+import { NodeS5Actions, nodeS5Hint } from "../extQuality/nodeS5";
 import { listPlatforms } from "../platforms/api";
 import type { Platform } from "../platforms/types";
 import { listSubscriptions } from "../subscriptions/api";
@@ -1018,6 +1019,7 @@ export function NodesPage() {
                       {isProbePending(detailNode.node_hash, "latency") ? t("探测中...") : t("触发延迟探测")}
                     </Button>
                   </div>
+                  <NodeS5Actions ip={detailNode.egress_ip || null} hintPorts={nodeS5Hint(nodes, detailNode)} />
                 </div>
               </section>
             </div>

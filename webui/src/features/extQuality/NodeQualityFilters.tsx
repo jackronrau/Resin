@@ -61,6 +61,20 @@ export function NodeQualityFilters({ draft, onChange, onApply }: Props) {
           <option value="false">{t("近似非原生")}</option>
         </Select>
       </label>
+      <label className="quality-filter">
+        {t("绑定端口")}
+        <Select
+          value={draft.pinned === undefined ? "" : String(draft.pinned)}
+          onChange={(event) => {
+            const value = event.target.value;
+            onChange({ ...draft, pinned: value === "" ? undefined : value === "true" });
+          }}
+        >
+          <option value="">{t("全部")}</option>
+          <option value="true">{t("已绑定")}</option>
+          <option value="false">{t("未绑定")}</option>
+        </Select>
+      </label>
       <fieldset className="quality-filter quality-filter-usage">
         <legend>{t("IP 类型")}</legend>
         <div className="checkbox-group">

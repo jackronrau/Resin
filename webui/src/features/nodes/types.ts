@@ -20,6 +20,7 @@ export type NodeSummary = NodeQualityFields & {
   circuit_open_since?: string;
   failure_count: number;
   egress_ip?: string;
+  pinned_ports: number[];
   reference_latency_ms?: number;
   region?: string;
   last_egress_update?: string;

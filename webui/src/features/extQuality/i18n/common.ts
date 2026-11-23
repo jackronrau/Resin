@@ -12,7 +12,7 @@ export const qualityCommonZhToEn = {
   "IP 类型有争议": "Disputed IP Usage",
   "近似原生": "Approximate Native",
   "近似非原生": "Approximate Non-Native",
-  "IP 类型": "IP Usage",
+  "IP 类型": "IP Type",
   "质量分": "Quality Score",
   "最低质量分": "Minimum Quality Score",
   "最高质量分": "Maximum Quality Score",

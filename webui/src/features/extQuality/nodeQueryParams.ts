@@ -6,6 +6,7 @@ export type NodeQualityFilters = {
   maxScore?: number;
   usage?: readonly QualityUsage[];
   native?: boolean;
+  pinned?: boolean;
 };
 
 export type NodeQualitySort = {
@@ -65,6 +66,14 @@ export function parseNodeQualityParams(params: URLSearchParams): {
   const native = params.get("quality_native");
   if (native !== null) filters.native = parseNative(native);
 
+  const pinned = params.get("has_pinned_port");
+  if (pinned !== null) {
+    if (pinned !== "true" && pinned !== "false") {
+      throw new RangeError("has_pinned_port must be true or false");
+    }
+    filters.pinned = pinned === "true";
+  }
+
   const sort_by = params.get("sort_by");
   if (!isQualitySort(sort_by)) return { filters };
 
@@ -85,15 +94,16 @@ export function applyNodeQualityParams(
   filters: NodeQualityFilters,
   sort?: NodeQualitySort,
 ): URLSearchParams {
-  const { minScore, maxScore, usage, native } = filters;
+  const { minScore, maxScore, usage, native, pinned } = filters;
   const changes = new URLSearchParams();
   if (minScore !== undefined) changes.set("min_quality_score", String(minScore));
   if (maxScore !== undefined) changes.set("max_quality_score", String(maxScore));
   if (usage?.length) changes.set("quality_usage", usage.join(","));
   if (native !== undefined) changes.set("quality_native", String(native));
+  if (pinned !== undefined) changes.set("has_pinned_port", String(pinned));
   parseNodeQualityParams(changes);
 
-  for (const key of ["min_quality_score", "max_quality_score", "quality_usage", "quality_native"]) {
+  for (const key of ["min_quality_score", "max_quality_score", "quality_usage", "quality_native", "has_pinned_port"]) {
     setOrDelete(params, key, changes.get(key) ?? undefined);
   }
   if (sort) {
