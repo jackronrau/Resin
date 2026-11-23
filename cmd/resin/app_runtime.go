@@ -96,10 +96,10 @@ func loadDotenvFile(path string) error {
 }
 
 func newResinApp(envCfg *config.EnvConfig, engine *state.StateEngine) (*resinApp, error) {
-	return newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{})
+	return newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{}, geoip.MMDBOpen)
 }
 
-func newResinAppWithIPQualityOptions(envCfg *config.EnvConfig, engine *state.StateEngine, qualityOpts wiring.Options) (*resinApp, error) {
+func newResinAppWithIPQualityOptions(envCfg *config.EnvConfig, engine *state.StateEngine, qualityOpts wiring.Options, geoIPOpen geoip.OpenFunc) (*resinApp, error) {
 	app := &resinApp{
 		envCfg:     envCfg,
 		runtimeCfg: &atomic.Pointer[config.RuntimeConfig]{},
@@ -110,7 +110,7 @@ func newResinAppWithIPQualityOptions(envCfg *config.EnvConfig, engine *state.Sta
 	}
 	app.accountMatcher = buildAccountMatcher(engine)
 
-	retryDL, err := app.initTopologyRuntime(engine, qualityOpts)
+	retryDL, err := app.initTopologyRuntime(engine, geoIPOpen)
 	if err != nil {
 		return nil, err
 	}
@@ -131,14 +131,14 @@ func newResinAppWithIPQualityOptions(envCfg *config.EnvConfig, engine *state.Sta
 	return app, nil
 }
 
-func (a *resinApp) initTopologyRuntime(engine *state.StateEngine, qualityOpts wiring.Options) (*netutil.RetryDownloader, error) {
+func (a *resinApp) initTopologyRuntime(engine *state.StateEngine, geoIPOpen geoip.OpenFunc) (*netutil.RetryDownloader, error) {
 	// Phase 1: Create DirectDownloader and RetryDownloader shell.
 	// NodePicker/ProxyFetch are nil initially; set after Pool + OutboundManager creation.
 	direct := newDirectDownloader(a.envCfg)
 	retryDL := &netutil.RetryDownloader{Direct: direct}
 
 	// Phase 2: Construct GeoIP service (start after retry downloader wiring).
-	a.geoSvc = newGeoIPService(a.envCfg.CacheDir, a.envCfg.GeoIPUpdateSchedule, retryDL, qualityOpts.GeoIPOpener())
+	a.geoSvc = newGeoIPService(a.envCfg.CacheDir, a.envCfg.GeoIPUpdateSchedule, retryDL, geoIPOpen)
 
 	// Phase 3: Topology (pool, probe, scheduler).
 	topoRuntime, err := newTopologyRuntime(
@@ -395,7 +395,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine, qualityOpts wi
 		MatcherRuntime: a.accountMatcher,
 	}
 
-	extRT, err := wiring.New(a.envCfg.StateDir, a.topoRuntime.pool, a.topoRuntime.probeMgr.TriggerImmediateEgressProbe, a.geoSvc.Lookup, qualityOpts)
+	extRT, err := wiring.New(a.envCfg.StateDir, a.topoRuntime.pool, qualityOpts)
 	if err != nil {
 		return fmt.Errorf("extension runtime: %w", err)
 	}

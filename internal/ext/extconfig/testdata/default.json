@@ -6,35 +6,7 @@
   "pinport_egress_probe_interval": "5m0s",
   "pinport_client_allowlist": [],
   "ipquality_workers": 4,
-  "ipquality_sources": {
-    "dnsbl": {
-      "enabled": true,
-      "min_interval": "1s"
-    },
-    "ip2location": {
-      "enabled": true,
-      "min_interval": "1s"
-    },
-    "ip_api": {
-      "enabled": true,
-      "min_interval": "1.5s"
-    },
-    "proxycheck": {
-      "enabled": true,
-      "min_interval": "1s"
-    },
-    "rdap": {
-      "enabled": true,
-      "min_interval": "1s"
-    },
-    "scamalytics": {
-      "enabled": true,
-      "min_interval": "10s"
-    },
-    "stopforumspam": {
-      "enabled": true,
-      "min_interval": "1s"
-    }
-  },
+  "ipquality_service_url": "https://ipc.dokit.lol",
+  "ipquality_service_timeout": "30s",
   "ipquality_reconcile_interval": "1m0s"
 }

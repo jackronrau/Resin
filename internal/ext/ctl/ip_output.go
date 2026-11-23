@@ -8,7 +8,7 @@ import (
 	"slices"
 
 	"github.com/Resinat/Resin/internal/ext/ipquality"
-	"github.com/Resinat/Resin/internal/ext/ipquality/store"
+	"github.com/Resinat/Resin/internal/ext/ipquality/checkservice"
 )
 
 type ipSummary struct {
@@ -73,7 +73,8 @@ func writeIPList(w io.Writer, body []byte) error {
 func writeIPShow(w io.Writer, body []byte) error {
 	var detail struct {
 		ipSummary
-		RiskScores []store.RiskScore `json:"risk_scores"`
+		Sources      []checkservice.SourceStatus `json:"sources"`
+		CheckSummary *checkservice.ResultSummary `json:"check_summary"`
 	}
 	if err := json.Unmarshal(body, &detail); err != nil {
 		return fmt.Errorf("decode IP details: %w", err)
@@ -85,11 +86,27 @@ func writeIPShow(w io.Writer, body []byte) error {
 	rows = append(rows,
 		[]string{"usage_disputed", formatValue(detail.UsageDisputed)},
 		[]string{"updated_at_ns", formatValue(detail.UpdatedAtNS)},
-		[]string{"risk_scores"},
-		[]string{"source", "value"},
 	)
-	for _, risk := range detail.RiskScores {
-		rows = append(rows, []string{risk.Source, formatValue(risk.Value)})
+	summary := checkservice.ResultSummary{}
+	if detail.CheckSummary != nil {
+		summary = *detail.CheckSummary
+	}
+	rows = append(rows,
+		[]string{"check_summary"},
+		[]string{"risk", formatIPValue(summary.Risk)},
+		[]string{"risk_level", formatIPValue(summary.RiskLevel)},
+		[]string{"risk_source", formatIPValue(summary.RiskSource)},
+		[]string{"trust", formatIPValue(summary.Trust)},
+		[]string{"verdict", formatIPValue(summary.Verdict)},
+		[]string{"sources"},
+		[]string{"source", "ok", "status", "ms", "error"},
+	)
+	for _, source := range detail.Sources {
+		message := source.Error
+		if message == "" {
+			message = "-"
+		}
+		rows = append(rows, []string{source.Source, formatValue(source.OK), formatValue(source.Status), formatValue(source.MS), message})
 	}
 	return writeTable(w, rows)
 }
@@ -116,10 +133,23 @@ func writeIPStats(w io.Writer, body []byte) error {
 	for _, status := range slices.Sorted(maps.Keys(stats.StatusCounts)) {
 		rows = append(rows, []string{status, formatValue(stats.StatusCounts[status])})
 	}
-	rows = append(rows, []string{"source", "enabled", "consecutive_failures"})
-	for _, name := range slices.Sorted(maps.Keys(stats.Sources)) {
-		source := stats.Sources[name]
-		rows = append(rows, []string{name, formatValue(source.Enabled), formatValue(source.ConsecutiveFailures)})
+	service := stats.Service
+	health := "unknown"
+	if service.Healthy != nil {
+		health = "abnormal"
+		if *service.Healthy {
+			health = "normal"
+		}
 	}
+	rows = append(rows,
+		[]string{"service"},
+		[]string{"url", service.URL},
+		[]string{"healthy", health},
+		[]string{"last_health_at_ns", formatValue(service.LastHealthAtNS)},
+		[]string{"last_health_error", formatIPValue(service.LastHealthError)},
+		[]string{"consecutive_failures", formatValue(service.ConsecutiveFailures)},
+		[]string{"last_check_at_ns", formatValue(service.LastCheckAtNS)},
+		[]string{"last_check_error", formatIPValue(service.LastCheckError)},
+	)
 	return writeTable(w, rows)
 }

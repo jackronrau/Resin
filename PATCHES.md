@@ -17,8 +17,8 @@ known conflict points.
 | `internal/topology/feedback.go` | `applyFeedback` | notify the observer of valid egress IP changes after releasing the node map lock | R2 |
 | `internal/api/handler_node.go` | `SetNodeListExtension`, `HandleListNodes` | inject an optional node list extension with access to upstream sorting | R2 |
 | `cmd/resin/app_runtime.go` | `newResinApp`, `initTopologyRuntime`, `buildNetworkServers`, `startBackgroundServices`, `shutdown` | attach the IP quality runtime and test options to startup and shutdown | R2 |
-| `cmd/resin/main.go` | `newGeoIPService` | inject the GeoIP database opener for IP quality integration tests | R2 |
-| `cmd/resin/main_restart_integration_test.go` | `TestBootstrapRestart_IPQualityChain` | verify startup checks and persists quality for restored IPv4 egress and stops all workers on shutdown | R2 |
+| `cmd/resin/main.go` | `newGeoIPService` | inject the GeoIP database opener for pinned-port country integration tests | R4d |
+| `cmd/resin/main_restart_integration_test.go` | `TestBootstrapRestart_IPQualityChain` | verify startup rechecks migrated quality for restored IPv4 egress and stops all workers on shutdown | R7 |
 | `scripts/af-verify.sh` | `ensure_webui_deps`, `run_web` | refresh stale web dependencies and run configured tests before the build | R3 |
 | `webui/package.json` | scripts, devDependencies | add the test command and pin Vitest 3.2.7 | R3 |
 | `webui/package-lock.json` | npm lockfile | lock Vitest and its dependencies | R3 |
@@ -37,6 +37,11 @@ known conflict points.
 | `cmd/resin/app_runtime.go` | `resinApp.pinport`, `buildNetworkServers`, `shutdown` | start pinned-port wiring and close it before the shared extension database | R4b |
 | `cmd/resin/pinport_wiring_test.go` | `TestResinAppPinportWiring`, `TestResinAppPinportStartupFailureReleasesListener` | verify restored listeners, authenticated CONNECT, routing exclusion, probe hints, and startup failure cleanup | R4b |
 | `cmd/resin/app_runtime.go` | `buildNetworkServers` | mount pinned-port management routes and supply the GeoIP country lookup | R4d |
+| `cmd/resin/app_runtime.go` | `newResinAppWithIPQualityOptions`, `initTopologyRuntime`, `buildNetworkServers` | assemble IP quality with its direct check service and keep the GeoIP opener available for pinned-port tests | R7 |
+| `cmd/resin/main_restart_integration_test.go` | extension startup fixtures | seed loopback check service URLs for app startup and restart tests | R7 |
+| `cmd/resin/pinport_wiring_test.go` | `newPinportTestFixture`, `TestResinAppPinportStartupFailureReleasesListener` | supply a loopback check service to pinned-port integration tests | R7 |
+| `cmd/resin/pinport_api_integration_test.go` | `TestResinAppServesPinnedPortAPI` | use the offline pinned-port fixture and supply the GeoIP opener to the app | R7 |
+| `cmd/resin/ctl_integration_test.go` | `TestCtlIntegrationPinnedPorts` | document why the CLI fixture seeds completed quality rows | R7 |
 | `webui/src/app/routes.tsx` | `AppRoutes` | register the pinned-port and extension settings page routes | R5 |
 | `webui/src/components/AppShell.tsx` | `navItems` | link to pinned ports and extension settings from the side menu | R5 |
 | `webui/src/i18n/translations.ts` | `EXACT_ZH_TO_EN` | include pinned-port and extension settings translations in both locales | R5 |

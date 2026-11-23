@@ -2,11 +2,13 @@
 package store
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 
 	"github.com/Resinat/Resin/internal/ext/extstate"
+	"github.com/Resinat/Resin/internal/ext/ipquality/checkservice"
 	"github.com/Resinat/Resin/internal/ext/ipquality/migrations"
 )
 
@@ -25,9 +27,9 @@ func Migrate(db *sql.DB) error {
 	return extstate.Migrate(db, migrations.FS, ".", "ext_ipquality_schema_migrations")
 }
 
-type RiskScore struct {
-	Source string  `json:"source"`
-	Value  float64 `json:"value"`
+type RiskScores struct {
+	Sources []checkservice.SourceStatus `json:"sources"`
+	Summary *checkservice.ResultSummary `json:"summary"`
 }
 
 type Record struct {
@@ -42,8 +44,8 @@ type Record struct {
 	ASOrg         *string
 	BlacklistHits *int
 	SourceCount   int
-	RiskScores    []RiskScore
-	Raw           map[string]json.RawMessage
+	RiskScores    RiskScores
+	Raw           json.RawMessage
 	CheckedAtNS   int64
 	UpdatedAtNS   int64
 }
@@ -76,42 +78,56 @@ func (s *Store) Has(ip string) (bool, error) {
 
 // MissingIPs returns IPs without a row, in input order.
 func (s *Store) MissingIPs(ips []string) ([]string, error) {
-	missing := []string{}
 	if len(ips) == 0 {
-		return missing, nil
+		return []string{}, nil
 	}
-	rows, err := s.db.Query(`
+	return s.queryIPs(`
 		SELECT requested.value FROM json_each(?) AS requested
 		WHERE NOT EXISTS (SELECT 1 FROM ext_ip_quality WHERE ip = requested.value)
 		ORDER BY requested.key`, stringArrayJSON(ips))
+}
+
+// RetryIPs returns all stored pending or failed IPs, including IPs absent from topology.
+func (s *Store) RetryIPs() ([]string, error) {
+	return s.queryIPs(`SELECT ip FROM ext_ip_quality WHERE status IN (?, ?) ORDER BY ip`,
+		StatusPending, StatusFailed)
+}
+
+func (s *Store) queryIPs(query string, args ...any) ([]string, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	ips := []string{}
 	for rows.Next() {
 		var ip string
 		if err := rows.Scan(&ip); err != nil {
 			return nil, err
 		}
-		missing = append(missing, ip)
+		ips = append(ips, ip)
 	}
-	return missing, rows.Err()
+	return ips, rows.Err()
 }
 
 // Upsert writes a complete record, replacing the previous row for its IP.
 func (s *Store) Upsert(record Record) error {
 	riskScores := record.RiskScores
-	if riskScores == nil {
-		riskScores = []RiskScore{}
+	if riskScores.Sources == nil {
+		riskScores.Sources = []checkservice.SourceStatus{}
 	}
 	riskJSON, err := json.Marshal(riskScores)
 	if err != nil {
 		return fmt.Errorf("encode risk scores for %s: %w", record.IP, err)
 	}
-	rawJSON, err := marshalRaw(record.Raw)
-	if err != nil {
-		return fmt.Errorf("encode raw responses for %s: %w", record.IP, err)
+	rawJSON := record.Raw
+	if len(rawJSON) == 0 {
+		rawJSON = json.RawMessage("null")
 	}
+	if !json.Valid(rawJSON) {
+		return fmt.Errorf("invalid raw response for %s", record.IP)
+	}
+	rawJSON = checkservice.TruncateRaw(rawJSON)
 	_, err = s.db.Exec(`INSERT INTO ext_ip_quality (`+recordColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (ip) DO UPDATE SET
@@ -185,11 +201,22 @@ func scanRecord(row interface{ Scan(...any) error }) (*Record, error) {
 		&record.SourceCount, &riskJSON, &rawJSON, &record.CheckedAtNS, &record.UpdatedAtNS); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(riskJSON, &record.RiskScores); err != nil {
-		return nil, fmt.Errorf("decode risk scores for %s: %w", record.IP, err)
+	// The old format stored a score array and a per-provider raw map.
+	// The recheck migration also clears both fields to empty objects.
+	risks := bytes.TrimSpace(riskJSON)
+	if len(risks) > 0 && risks[0] == '{' {
+		if err := json.Unmarshal(risks, &record.RiskScores); err != nil {
+			return nil, fmt.Errorf("decode check details for %s: %w", record.IP, err)
+		}
+		if (record.RiskScores.Sources != nil || record.RiskScores.Summary != nil) &&
+			!bytes.Equal(bytes.TrimSpace(rawJSON), []byte("null")) {
+			if err := json.Unmarshal(rawJSON, &record.Raw); err != nil {
+				return nil, fmt.Errorf("decode raw response for %s: %w", record.IP, err)
+			}
+		}
 	}
-	if err := json.Unmarshal(rawJSON, &record.Raw); err != nil {
-		return nil, fmt.Errorf("decode raw responses for %s: %w", record.IP, err)
+	if record.RiskScores.Sources == nil {
+		record.RiskScores.Sources = []checkservice.SourceStatus{}
 	}
 	return &record, nil
 }

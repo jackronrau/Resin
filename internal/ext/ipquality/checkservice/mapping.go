@@ -68,7 +68,7 @@ func Map(resp Response, raw json.RawMessage) Result {
 			Trust:      summary.Trust,
 			Verdict:    summary.Verdict,
 		},
-		Raw: truncateRaw(raw),
+		Raw: TruncateRaw(raw),
 	}
 	if score := mapScore(summary); score != nil {
 		result.Status = "ok"
@@ -161,8 +161,8 @@ func countBlacklistHits(flags Flags) *int {
 	return &hits
 }
 
-// truncateRaw keeps oversized responses as a JSON preview within the storage cap.
-func truncateRaw(raw json.RawMessage) json.RawMessage {
+// TruncateRaw keeps oversized responses as a JSON preview within the storage cap.
+func TruncateRaw(raw json.RawMessage) json.RawMessage {
 	if len(raw) <= maxRawBytes {
 		return raw
 	}

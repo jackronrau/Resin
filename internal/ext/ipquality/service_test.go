@@ -2,24 +2,21 @@ package ipquality
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"database/sql"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/Resinat/Resin/internal/config"
-	"github.com/Resinat/Resin/internal/ext/extconfig"
-	"github.com/Resinat/Resin/internal/ext/ipquality/source"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
+	"github.com/Resinat/Resin/internal/ext/ipquality/wiring/testsupport"
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/state"
-	"golang.org/x/time/rate"
 )
 
 var testIP = netip.MustParseAddr("192.0.2.42")
@@ -71,78 +68,38 @@ func (v *fakeView) RangeEgressIPs(fn func(netip.Addr) bool) {
 	}
 }
 
-func (v *fakeView) ip(hash node.Hash) netip.Addr {
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	for _, entry := range v.nodes {
-		if entry.node.Hash == hash {
-			return entry.ip
-		}
-	}
-	return netip.Addr{}
-}
+const okCheck = `{"ok":true,"complete":false,"summary":{"risk":20},"sources":{"ippure":{"ok":true}}}`
 
-type fetchFunc func(context.Context, string, http.Header) ([]byte, error)
-
-func (f fetchFunc) Get(ctx context.Context, url string, header http.Header) ([]byte, error) {
-	return f(ctx, url, header)
-}
-
-func traceBody(ip netip.Addr) []byte { return []byte("fl=123\nip=" + ip.String() + "\nloc=US\n") }
-
-func traceOnly(ip netip.Addr) source.Fetcher {
-	return fetchFunc(func(_ context.Context, url string, _ http.Header) ([]byte, error) {
-		if url != traceURL {
-			return nil, fmt.Errorf("unexpected fetch %s", url)
-		}
-		return traceBody(ip), nil
-	})
-}
-
-type fakeSource struct {
-	name    string
-	limiter *source.Limiter
-	query   func(context.Context, source.Fetcher, netip.Addr) (source.Result, error)
-}
-
-func (s fakeSource) Name() string              { return s.name }
-func (s fakeSource) Category() source.Category { return source.CategoryRisk }
-func (s fakeSource) Limiter() *source.Limiter  { return s.limiter }
-func (s fakeSource) Query(ctx context.Context, f source.Fetcher, ip netip.Addr) (source.Result, error) {
-	return s.query(ctx, f, ip)
-}
-
-func staticSource(name string, result source.Result, err error) source.Source {
-	return fakeSource{name: name, query: func(context.Context, source.Fetcher, netip.Addr) (source.Result, error) {
-		return result, err
-	}}
-}
-
-func testRiskSources(risk float64) []source.Source {
-	return []source.Source{
-		staticSource(extconfig.SourceProxycheck, source.Result{RawRisk: &risk}, nil),
-		staticSource(extconfig.SourceScamalytics, source.Result{RawRisk: &risk}, nil),
-		staticSource(extconfig.SourceStopForumSpam, source.Result{SFSAppears: new(false)}, nil),
-	}
-}
-
-func newTestService(t *testing.T, view *fakeView, customize func(*Options)) (*Service, *store.Store) {
+func newTestService(t *testing.T, view *fakeView, configure func(*Options), handler http.HandlerFunc) (*Service, *store.Store, *sql.DB) {
 	t.Helper()
 	db, err := state.OpenDB(filepath.Join(t.TempDir(), "state.db"))
 	must(t, err)
 	t.Cleanup(func() { must(t, db.Close()) })
-	must(t, store.Migrate(db))
 	records := store.New(db)
-	opts := Options{
-		Store: records, Nodes: view, Workers: 1, Sources: testRiskSources(30),
-		FetcherFactory: func(n Node) source.Fetcher { return traceOnly(view.ip(n.Hash)) },
+	if handler == nil {
+		handler = func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, okCheck) }
 	}
-	if customize != nil {
-		customize(&opts)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"ok":true}`) })
+	mux.HandleFunc("GET /check", handler)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	opts := Options{Store: records, Nodes: view, Workers: 1, ServiceURL: server.URL, HTTPClient: server.Client()}
+	if configure != nil {
+		configure(&opts)
 	}
 	s := New(opts)
 	t.Cleanup(s.Stop)
-	return s, records
+	return s, records, db
+}
+
+func migratePending(t *testing.T, db *sql.DB, ip netip.Addr) {
+	t.Helper()
+	testsupport.MigrateLegacyQuality(t, db)
+	_, err := db.Exec(`INSERT INTO ext_ip_quality (ip, status, score, checked_at_ns, updated_at_ns)
+		VALUES (?, 'ok', 64, 1, 1)`, ip.String())
+	must(t, err)
+	must(t, store.Migrate(db))
 }
 
 func must(t *testing.T, err error) {
@@ -194,175 +151,138 @@ func settled(t *testing.T, s *Service, completed uint64) Stats {
 	return stats
 }
 
-func missing(t *testing.T, records *store.Store, ip netip.Addr) {
-	t.Helper()
-	has, err := records.Has(ip.String())
-	must(t, err)
-	if has {
-		t.Fatalf("unexpected record for %v", ip)
-	}
-}
-
-func TestNewIPEnqueuedAndChecked(t *testing.T) {
-	view := &fakeView{}
-	hash := node.Hash{1}
-	view.put(hash, testIP, true, true)
-	clock := newTestClock()
-	s, records := newTestService(t, view, func(opts *Options) {
-		opts.Clock = clock
-		opts.GeoCountry = func(netip.Addr) string { return " US " }
-		opts.Sources = append(opts.Sources,
-			staticSource(extconfig.SourceRDAP, source.Result{RegisteredCountry: new("us")}, nil),
-			staticSource(extconfig.SourceIPAPI, source.Result{Usage: new("hosting")}, nil),
-			staticSource(extconfig.SourceIP2Location, source.Result{Usage: new("mobile")}, nil),
-		)
+func TestStartupChecksMigratedIPWithoutCurrentNode(t *testing.T) {
+	checked := make(chan string, 1)
+	s, records, db := newTestService(t, &fakeView{}, nil, func(w http.ResponseWriter, r *http.Request) {
+		checked <- r.URL.Query().Get("ip")
+		io.WriteString(w, okCheck)
 	})
-	must(t, s.OnEgressIPChanged(hash, testIP))
+	migratePending(t, db, testIP)
+	must(t, s.StartupScan())
 	stats, err := s.Stats()
 	must(t, err)
-	if stats.Queue != (QueueStats{Healthy: 1}) {
-		t.Fatalf("queue = %+v", stats.Queue)
+	if stats.Queue != (QueueStats{Other: 1}) {
+		t.Fatalf("startup queue = %+v, want one other IP", stats.Queue)
 	}
 	s.Start(context.Background())
-	stats = settled(t, s, 1)
+	settled(t, s, 1)
+	if got := await(t, checked); got != testIP.String() {
+		t.Fatalf("checked %s, want %s", got, testIP)
+	}
 	record, err := records.Get(testIP.String())
 	must(t, err)
-	if record.Status != store.StatusOK || record.Score == nil || record.SourceCount != 3 ||
-		record.IsNative == nil || !*record.IsNative || record.Country == nil || *record.Country != "us" ||
-		record.Usage == nil || *record.Usage != "mobile" || !record.UsageDisputed ||
-		record.CheckedAtNS != clock.Now().UnixNano() || record.UpdatedAtNS != record.CheckedAtNS ||
-		stats.StatusCounts[store.StatusOK] != 1 {
-		t.Fatalf("record = %+v, stats = %+v", record, stats)
+	if record.Status != store.StatusOK || record.Score == nil || *record.Score != 80 {
+		t.Fatalf("unexpected record: %+v", record)
 	}
 }
 
-func TestSameIPCheckedOnce(t *testing.T) {
-	view := &fakeView{}
-	hash := node.Hash{1}
-	view.put(hash, testIP, true, true)
-	view.put(node.Hash{2}, testIP, true, true)
-	started, release := make(chan struct{}), make(chan struct{})
-	var traces atomic.Int32
-	s, _ := newTestService(t, view, func(opts *Options) {
-		opts.Workers = 4
-		opts.FetcherFactory = func(Node) source.Fetcher {
-			return fetchFunc(func(ctx context.Context, _ string, _ http.Header) ([]byte, error) {
-				if traces.Add(1) == 1 {
-					close(started)
-					select {
-					case <-release:
-					case <-ctx.Done():
-						return nil, ctx.Err()
-					}
-				}
-				return traceBody(testIP), nil
-			})
-		}
-	})
-	for range 20 {
-		must(t, s.OnEgressIPChanged(hash, testIP))
-	}
-	s.Start(context.Background())
-	await(t, started)
-	var wg sync.WaitGroup
-	for range 20 {
-		wg.Go(func() {
-			if err := s.OnEgressIPChanged(hash, testIP); err != nil {
-				t.Error(err)
+func TestCompletedRowsAreNeverAutomaticallyRechecked(t *testing.T) {
+	for _, tc := range []struct{ body, status string }{
+		{okCheck, store.StatusOK},
+		{`{"ok":true,"summary":{}}`, store.StatusInsufficientSources},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			view, clock := &fakeView{}, newTestClock()
+			hash := node.Hash{1}
+			view.put(hash, testIP, true, true)
+			var checks atomic.Int32
+			s, records, db := newTestService(t, view, func(opts *Options) { opts.Clock = clock },
+				func(w http.ResponseWriter, _ *http.Request) {
+					checks.Add(1)
+					io.WriteString(w, tc.body)
+				})
+			must(t, store.Migrate(db))
+			must(t, s.OnEgressIPChanged(hash, testIP))
+			must(t, s.OnEgressIPChanged(node.Hash{2}, testIP))
+			s.Start(context.Background())
+			settled(t, s, 1)
+			await(t, clock.waiting)
+			record, err := records.Get(testIP.String())
+			must(t, err)
+			if record.Status != tc.status {
+				t.Fatalf("status = %q, want %q", record.Status, tc.status)
+			}
+			for range 3 {
+				clock.advance(t)
+				must(t, s.OnEgressIPChanged(hash, testIP))
+				settled(t, s, 1)
+			}
+			if got := checks.Load(); got != 1 {
+				t.Fatalf("made %d check requests, want 1", got)
+			}
+			must(t, s.Recheck(testIP))
+			settled(t, s, 2)
+			if got := checks.Load(); got != 2 {
+				t.Fatalf("manual recheck made %d total requests, want 2", got)
 			}
 		})
 	}
-	wg.Wait()
-	must(t, s.Recheck(testIP))
-	must(t, s.StartupScan())
-	must(t, s.Reconcile())
-	close(release)
-	settled(t, s, 1)
-	if got := traces.Load(); got != 2 {
-		t.Fatalf("trace requests = %d, want two for one check", got)
-	}
 }
 
-func TestExistingRecordNotAutoChecked(t *testing.T) {
-	view := &fakeView{}
-	hash := node.Hash{1}
-	ipv6 := netip.MustParseAddr("2001:db8::1")
-	view.put(hash, testIP, true, true)
-	view.put(node.Hash{2}, ipv6, true, true)
-	s, records := newTestService(t, view, nil)
-	must(t, records.Upsert(store.Record{IP: testIP.String(), Status: store.StatusFailed}))
-	must(t, s.OnEgressIPChanged(hash, testIP))
-	must(t, s.OnEgressIPChanged(node.Hash{2}, ipv6))
+func TestFailedCheckRetriesOnNextReconcile(t *testing.T) {
+	view, clock := &fakeView{}, newTestClock()
+	view.put(node.Hash{1}, testIP, false, false)
+	var checks atomic.Int32
+	s, records, db := newTestService(t, view, func(opts *Options) { opts.Clock = clock },
+		func(w http.ResponseWriter, _ *http.Request) {
+			if checks.Add(1) == 1 {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			io.WriteString(w, okCheck)
+		})
+	must(t, store.Migrate(db))
 	must(t, s.StartupScan())
 	s.Start(context.Background())
-	settled(t, s, 0)
+	await(t, clock.waiting)
+	stats := settled(t, s, 1)
+	service := stats.Service
+	if service.Healthy == nil || !*service.Healthy || service.LastHealthAtNS == 0 || service.LastHealthError != nil ||
+		service.ConsecutiveFailures != 1 || service.LastCheckAtNS == 0 || service.LastCheckError == nil {
+		t.Fatalf("expected healthy service with a failed check, got %+v", service)
+	}
 	record, err := records.Get(testIP.String())
 	must(t, err)
 	if record.Status != store.StatusFailed {
-		t.Fatalf("existing record changed: %+v", record)
+		t.Fatalf("status = %s, want failed", record.Status)
 	}
-	missing(t, records, ipv6)
-	if err := s.Recheck(netip.MustParseAddr("192.0.2.99")); !errors.Is(err, ErrUnknownEgressIP) {
-		t.Fatalf("Recheck unknown IP = %v", err)
+	view.put(node.Hash{1}, netip.Addr{}, false, false)
+	clock.advance(t)
+	stats = settled(t, s, 2)
+	if stats.Service.LastCheckError != nil || stats.Service.ConsecutiveFailures != 0 {
+		t.Fatalf("successful retry left check errors in stats: %+v", stats.Service)
 	}
-}
-
-func TestRecheckOverwrites(t *testing.T) {
-	view := &fakeView{}
-	view.put(node.Hash{1}, testIP, true, true)
-	s, records := newTestService(t, view, nil)
-	must(t, records.Upsert(store.Record{
-		IP: testIP.String(), Status: store.StatusOK, Score: new(1),
-		Usage: new("residential"), UsageDisputed: true,
-	}))
-	must(t, s.Recheck(testIP))
-	s.Start(context.Background())
-	settled(t, s, 1)
-	record, err := records.Get(testIP.String())
+	record, err = records.Get(testIP.String())
 	must(t, err)
-	if record.Score == nil || *record.Score == 1 || record.Usage == nil ||
-		*record.Usage != "residential" || !record.UsageDisputed {
-		t.Fatalf("rechecked record = %+v", record)
+	if record.Status != store.StatusOK || checks.Load() != 2 {
+		t.Fatalf("after reconcile: status = %s, checks = %d", record.Status, checks.Load())
 	}
 }
 
-func TestPriorityOrder(t *testing.T) {
+func TestMigratedPinnedIPIsDequeuedBeforeHealthyIP(t *testing.T) {
 	view := &fakeView{}
-	ips := []netip.Addr{
-		netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2"),
-		netip.MustParseAddr("192.0.2.3"), netip.MustParseAddr("192.0.2.4"),
-	}
-	hashes := []node.Hash{{1}, {2}, {3}, {4}}
-	view.put(hashes[0], ips[0], false, true)
-	view.put(hashes[1], ips[1], true, true)
-	view.put(hashes[2], ips[2], true, true)
-	view.put(hashes[3], ips[3], true, true)
-	var order []netip.Addr
-	s, _ := newTestService(t, view, func(opts *Options) {
-		opts.PinnedIPChecker = func(ip netip.Addr) bool { return ip == ips[2] }
-		opts.FetcherFactory = func(n Node) source.Fetcher {
-			ip := view.ip(n.Hash)
-			order = append(order, ip)
-			return traceOnly(ip)
-		}
+	healthy := netip.MustParseAddr("192.0.2.1")
+	view.put(node.Hash{1}, healthy, true, true)
+	checked := make(chan string, 2)
+	s, _, db := newTestService(t, view, func(opts *Options) {
+		opts.PinnedIPChecker = func(ip netip.Addr) bool { return ip == testIP }
+	}, func(w http.ResponseWriter, r *http.Request) {
+		checked <- r.URL.Query().Get("ip")
+		io.WriteString(w, okCheck)
 	})
-	for i, ip := range ips {
-		must(t, s.OnEgressIPChanged(hashes[i], ip))
-	}
-	must(t, s.Recheck(ips[3]))
+	migratePending(t, db, testIP)
+	must(t, s.StartupScan())
 	stats, err := s.Stats()
 	must(t, err)
-	if stats.Queue != (QueueStats{High: 2, Healthy: 1, Other: 1}) {
-		t.Fatalf("queue = %+v", stats.Queue)
+	if stats.Queue != (QueueStats{High: 1, Healthy: 1}) {
+		t.Fatalf("startup queue = %+v, want one pinned and one healthy IP", stats.Queue)
 	}
-	view.put(hashes[0], ips[0], true, true)
-	must(t, s.OnEgressIPChanged(hashes[2], ips[2]))
 	s.Start(context.Background())
-	settled(t, s, 4)
-	s.Stop()
-	want := []netip.Addr{ips[2], ips[3], ips[1], ips[0]}
-	if !slices.Equal(order, want) {
-		t.Fatalf("check order = %v, want %v", order, want)
+	settled(t, s, 2)
+	for _, want := range []netip.Addr{testIP, healthy} {
+		if got := await(t, checked); got != want.String() {
+			t.Fatalf("check requested %s, want %s", got, want)
+		}
 	}
 }
 
@@ -401,168 +321,27 @@ func (c *testClock) advance(t *testing.T) {
 	await(t, c.waiting)
 }
 
-func TestReconcileRequeuesRecoveredIP(t *testing.T) {
-	view := &fakeView{}
-	hash := node.Hash{1}
-	view.put(hash, testIP, false, true)
-	view.put(node.Hash{2}, testIP, true, false)
-	clock := newTestClock()
-	s, records := newTestService(t, view, func(opts *Options) { opts.Clock = clock })
-	must(t, s.StartupScan())
-	s.Start(context.Background())
-	await(t, clock.waiting)
-	settled(t, s, 0)
-	missing(t, records, testIP)
-	must(t, s.Reconcile())
-	settled(t, s, 0)
-
-	view.put(hash, testIP, true, true)
-	clock.advance(t)
-	settled(t, s, 1)
-	must(t, s.Reconcile())
-	clock.advance(t)
-	clock.advance(t)
-	settled(t, s, 1)
-	_, err := records.Get(testIP.String())
-	must(t, err)
-}
-
-func TestApplyConfig(t *testing.T) {
-	view := &fakeView{}
-	ips := []netip.Addr{testIP, netip.MustParseAddr("192.0.2.43"), netip.MustParseAddr("192.0.2.44"), netip.MustParseAddr("192.0.2.45")}
-	for i, ip := range ips {
-		view.put(node.Hash{byte(i + 1)}, ip, true, true)
-	}
-	started := make(chan netip.Addr, len(ips))
-	gates := map[netip.Addr]chan struct{}{ips[0]: make(chan struct{}), ips[1]: make(chan struct{})}
-	limiter := source.NewLimiter(rate.Inf, 1)
-	var calls atomic.Int32
-	s, records := newTestService(t, view, func(opts *Options) {
-		opts.Sources[0] = fakeSource{name: extconfig.SourceProxycheck, limiter: limiter,
-			query: func(context.Context, source.Fetcher, netip.Addr) (source.Result, error) {
-				calls.Add(1)
-				return source.Result{RawRisk: new(30.0)}, nil
-			},
-		}
-		opts.FetcherFactory = func(n Node) source.Fetcher {
-			ip := view.ip(n.Hash)
-			first := true
-			return fetchFunc(func(ctx context.Context, _ string, _ http.Header) ([]byte, error) {
-				if first {
-					first = false
-					started <- ip
-					if gate := gates[ip]; gate != nil {
-						select {
-						case <-gate:
-						case <-ctx.Done():
-							return nil, ctx.Err()
-						}
-					}
-				}
-				return traceBody(ip), nil
-			})
-		}
-	})
-	cfg := &extconfig.Config{
-		IPQualityWorkers: 1,
-		IPQualitySources: map[string]extconfig.SourceConfig{
-			extconfig.SourceProxycheck: {Enabled: false, MinInterval: config.Duration(time.Hour)},
-		},
-	}
-	s.ApplyConfig(cfg)
-	must(t, limiter.Wait(context.Background()))
-	short, cancel := context.WithTimeout(context.Background(), time.Second)
-	err := limiter.Wait(short)
-	cancel()
-	if err == nil {
-		t.Fatal("limiter accepted a second token at the updated rate")
-	}
-
-	must(t, s.StartupScan())
-	s.Start(context.Background())
-	if first := await(t, started); first != ips[0] {
-		t.Fatalf("first check = %v", first)
-	}
-	cfg.IPQualityWorkers = 2
-	s.ApplyConfig(cfg)
-	if second := await(t, started); second != ips[1] {
-		t.Fatalf("second check = %v", second)
-	}
-	cfg.IPQualityWorkers = 1
-	s.ApplyConfig(cfg)
-	close(gates[ips[0]])
-	eventually(t, func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.run.workers == 1
-	})
-	stats, err := s.Stats()
-	must(t, err)
-	if stats.InFlight != 1 || stats.Queue.Healthy != 2 || stats.Sources[extconfig.SourceProxycheck].Enabled {
-		t.Fatalf("stats after reducing workers and disabling source = %+v", stats)
-	}
-	first, err := records.Get(ips[0].String())
-	must(t, err)
-	if first.SourceCount != 2 || calls.Load() != 0 {
-		t.Fatalf("disabled provider contributed to first check: %+v", first)
-	}
-
-	cfg.IPQualitySources[extconfig.SourceProxycheck] = extconfig.SourceConfig{Enabled: true}
-	s.ApplyConfig(cfg)
-	updated, cancelUpdated := context.WithTimeout(context.Background(), time.Second)
-	defer cancelUpdated()
-	must(t, limiter.Wait(updated))
-	close(gates[ips[1]])
-	stats = settled(t, s, 4)
-	if calls.Load() != 3 || !stats.Sources[extconfig.SourceProxycheck].Enabled {
-		t.Fatalf("re-enabled provider calls = %d, stats = %+v", calls.Load(), stats)
-	}
-}
-
 func TestStopWorkersExit(t *testing.T) {
-	view := &fakeView{}
-	for i := byte(1); i <= 3; i++ {
-		view.put(node.Hash{i}, netip.AddrFrom4([4]byte{192, 0, 2, i}), true, true)
-	}
-	entered, exited := make(chan struct{}, 3), make(chan struct{}, 3)
-	clock := newTestClock()
-	s, _ := newTestService(t, view, func(opts *Options) {
-		opts.Workers = 4
-		opts.Clock = clock
-		opts.FetcherFactory = func(Node) source.Fetcher {
-			return fetchFunc(func(ctx context.Context, _ string, _ http.Header) ([]byte, error) {
-				entered <- struct{}{}
-				<-ctx.Done()
-				exited <- struct{}{}
-				return nil, ctx.Err()
-			})
-		}
-	})
+	view, clock := &fakeView{}, newTestClock()
+	view.put(node.Hash{1}, testIP, true, true)
+	requested := make(chan struct{})
+	s, records, db := newTestService(t, view, func(opts *Options) { opts.Clock = clock },
+		func(_ http.ResponseWriter, r *http.Request) {
+			close(requested)
+			<-r.Context().Done()
+		})
+	must(t, store.Migrate(db))
 	must(t, s.StartupScan())
 	s.Start(context.Background())
-	for range 3 {
-		await(t, entered)
-	}
-	s.mu.Lock()
-	run := s.run
-	s.mu.Unlock()
-	done := make(chan struct{})
-	go func() {
-		s.Stop()
-		s.Stop()
-		close(done)
-	}()
-	await(t, done)
-	for range 3 {
-		await(t, exited)
-	}
+	await(t, requested)
+	s.Stop()
 	await(t, clock.stopped)
-	if run.workers != 0 {
-		t.Fatalf("%d workers left after Stop", run.workers)
-	}
 	stats, err := s.Stats()
 	must(t, err)
-	if stats.InFlight != 0 || stats.Completed != 0 || stats.Queue.Healthy != 3 {
-		t.Fatalf("stats after Stop = %+v", stats)
+	if stats.InFlight != 0 || stats.Queue.Healthy != 1 || stats.Service.ConsecutiveFailures != 0 {
+		t.Fatalf("interrupted request did not return to queue: %+v", stats)
+	}
+	if exists, err := records.Has(testIP.String()); err != nil || exists {
+		t.Fatalf("interrupted check persisted a row: exists %t, err %v", exists, err)
 	}
 }

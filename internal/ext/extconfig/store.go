@@ -7,8 +7,6 @@ import (
 	"maps"
 	"slices"
 	"time"
-
-	"github.com/Resinat/Resin/internal/config"
 )
 
 func load(db *sql.DB) (*Config, error) {
@@ -35,13 +33,6 @@ func load(db *sql.DB) (*Config, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// Older versions allowed rates above the Scamalytics cap. Keep those
-	// configurations loadable while enforcing the cap as soon as they load.
-	scamalytics := cfg.IPQualitySources[SourceScamalytics]
-	if interval := scamalytics.MinInterval.Std(); interval >= 0 && interval < scamalyticsMinInterval {
-		scamalytics.MinInterval = config.Duration(scamalyticsMinInterval)
-		cfg.IPQualitySources[SourceScamalytics] = scamalytics
-	}
 	return cfg, nil
 }
 
@@ -54,7 +45,8 @@ func save(db *sql.DB, cfg *Config) error {
 
 	updatedAt := time.Now().UnixNano()
 	fields := cfg.fields()
-	for _, key := range slices.Sorted(maps.Keys(fields)) {
+	keys := slices.Sorted(maps.Keys(fields))
+	for _, key := range keys {
 		raw, err := json.Marshal(fields[key])
 		if err != nil {
 			return fmt.Errorf("encode %s: %w", key, err)
@@ -67,6 +59,13 @@ func save(db *sql.DB, cfg *Config) error {
 		`, key, string(raw), updatedAt); err != nil {
 			return fmt.Errorf("upsert %s: %w", key, err)
 		}
+	}
+	keyJSON, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM ext_config WHERE key NOT IN (SELECT value FROM json_each(?))", string(keyJSON)); err != nil {
+		return fmt.Errorf("remove obsolete settings: %w", err)
 	}
 	return tx.Commit()
 }

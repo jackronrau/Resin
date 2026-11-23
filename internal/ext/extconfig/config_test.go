@@ -27,15 +27,6 @@ func TestDefaultJSONGolden(t *testing.T) {
 		t.Fatalf("default JSON =\n%s\nwant:\n%s", got, want)
 	}
 
-	wantNames := []string{"proxycheck", "scamalytics", "stopforumspam", "dnsbl", "ip_api", "ip2location", "rdap"}
-	names := SourceNames()
-	if !slices.Equal(names, wantNames) {
-		t.Fatalf("source names = %v, want %v", names, wantNames)
-	}
-	names[0] = "changed"
-	if !slices.Equal(SourceNames(), wantNames) {
-		t.Fatal("SourceNames shared its backing array")
-	}
 }
 
 func TestValidate(t *testing.T) {
@@ -131,25 +122,35 @@ func TestValidate(t *testing.T) {
 		checkValidation(t, cfg, tc.field)
 	}
 
-	cfg := Default()
-	cfg.IPQualitySources[SourceScamalytics] = SourceConfig{Enabled: true, MinInterval: config.Duration(9 * time.Second)}
-	requireValidationError(t, Validate(cfg), "ipquality_sources.scamalytics.min_interval")
-
-	t.Run("unknown source", func(t *testing.T) {
-		cfg := Default()
-		cfg.IPQualitySources["unknown"] = SourceConfig{Enabled: true}
-		requireValidationError(t, Validate(cfg), "ipquality_sources.unknown")
-	})
-	for _, interval := range []time.Duration{-1, 0, time.Hour, time.Hour + 1} {
-		t.Run("source interval "+interval.String(), func(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"http://127.0.0.1:4000/checks///", "http://127.0.0.1:4000/checks"},
+		{"https://example.test/", "https://example.test"},
+		{"https://[::1]:4000", "https://[::1]:4000"},
+		{"", ""}, {"/relative", ""}, {"//example.test", ""}, {"http:///path", ""},
+		{"ftp://example.test", ""}, {"https://example.test/?", ""},
+		{"https://example.test/?q=1", ""}, {"https://example.test/#", ""},
+		{"https://example.test/#fragment", ""}, {"https://:4000", ""},
+	} {
+		t.Run("service URL "+tc.raw, func(t *testing.T) {
 			cfg := Default()
-			cfg.IPQualitySources[SourceDNSBL] = SourceConfig{MinInterval: config.Duration(interval)}
-			field := ""
-			if interval < 0 || interval > time.Hour {
-				field = "ipquality_sources.dnsbl.min_interval"
+			cfg.IPQualityServiceURL = tc.raw
+			if tc.want == "" {
+				requireValidationError(t, Validate(cfg), "ipquality_service_url")
+			} else if err := Validate(cfg); err != nil || cfg.IPQualityServiceURL != tc.want {
+				t.Fatalf("URL = %q, err = %v, want %q", cfg.IPQualityServiceURL, err, tc.want)
 			}
-			checkValidation(t, cfg, field)
 		})
+	}
+	for _, tc := range []struct {
+		timeout time.Duration
+		field   string
+	}{
+		{time.Second - 1, "ipquality_service_timeout"}, {time.Second, ""},
+		{5 * time.Minute, ""}, {5*time.Minute + 1, "ipquality_service_timeout"},
+	} {
+		cfg := Default()
+		cfg.IPQualityServiceTimeout = config.Duration(tc.timeout)
+		checkValidation(t, cfg, tc.field)
 	}
 }
 
@@ -157,18 +158,14 @@ func TestApplyPatch(t *testing.T) {
 	cur := Default()
 	cur.PublicHost = "old.example"
 	cur.PinportClientAllowlist = []string{"192.0.2.1/32"}
-	cur.IPQualitySources[SourceRDAP] = SourceConfig{Enabled: false, MinInterval: config.Duration(8 * time.Second)}
 	before := cur.Clone()
 	got, err := ApplyPatch(cur, []byte(`{
 		"public_host": "",
 		"pinport_exclude_from_pool": false,
 		"ipquality_workers": 7,
 		"ipquality_reconcile_interval": "15s",
-		"ipquality_sources": {
-			"scamalytics": {"enabled": false},
-			"ip_api": {"min_interval": "0s"},
-			"rdap": {"enabled": true}
-		}
+		"ipquality_service_url": "http://example.test/ip",
+		"ipquality_service_timeout": "45s"
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -177,13 +174,11 @@ func TestApplyPatch(t *testing.T) {
 	want.PublicHost = ""
 	want.PinportExcludeFromPool = false
 	want.IPQualityWorkers = 7
+	want.IPQualityServiceURL = "http://example.test/ip"
+	want.IPQualityServiceTimeout = config.Duration(45 * time.Second)
 	want.IPQualityReconcileInterval = config.Duration(15 * time.Second)
-	want.IPQualitySources[SourceScamalytics] = SourceConfig{MinInterval: config.Duration(10 * time.Second)}
-	want.IPQualitySources[SourceIPAPI] = SourceConfig{Enabled: true}
-	want.IPQualitySources[SourceRDAP] = SourceConfig{Enabled: true, MinInterval: config.Duration(8 * time.Second)}
 	requireConfig(t, got, want)
 	got.PinportClientAllowlist[0] = "changed"
-	got.IPQualitySources[SourceDNSBL] = SourceConfig{}
 	requireConfig(t, cur, before)
 
 	empty, err := ApplyPatch(cur, []byte(`{}`))
@@ -200,20 +195,18 @@ func TestApplyPatch(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ raw, field string }{
+		{`{"ipquality_sources":{}}`, "ipquality_sources"},
+		{`{"ipquality_service_url":null}`, "ipquality_service_url"},
+		{`{"ipquality_service_timeout":null}`, "ipquality_service_timeout"},
+		{`{"ipquality_service_timeout":30}`, "ipquality_service_timeout"},
 		{`{"unknown":true}`, "unknown"},
 		{`{"PUBLIC_HOST":"example.com"}`, "PUBLIC_HOST"},
-		{`{"ipquality_sources":{"unknown":{}}}`, "ipquality_sources.unknown"},
-		{`{"ipquality_sources":{"rdap":{"unknown":true}}}`, "ipquality_sources.rdap.unknown"},
 		{`{"ipquality_workers":null}`, "ipquality_workers"},
 		{`{"public_host":null}`, "public_host"},
 		{`{"pinport_exclude_from_pool":null}`, "pinport_exclude_from_pool"},
 		{`{"pinport_egress_probe_interval":null}`, "pinport_egress_probe_interval"},
 		{`{"pinport_client_allowlist":null}`, "pinport_client_allowlist"},
 		{`{"pinport_client_allowlist":[null]}`, "pinport_client_allowlist[0]"},
-		{`{"ipquality_sources":null}`, "ipquality_sources"},
-		{`{"ipquality_sources":{"rdap":null}}`, "ipquality_sources.rdap"},
-		{`{"ipquality_sources":{"rdap":{"enabled":null}}}`, "ipquality_sources.rdap.enabled"},
-		{`{"ipquality_sources":{"rdap":{"min_interval":null}}}`, "ipquality_sources.rdap.min_interval"},
 		{`{"ipquality_workers":"7"}`, "ipquality_workers"},
 		{`{"pinport_port_start":1.5}`, "pinport_port_start"},
 		{`{"public_host":42}`, "public_host"},
@@ -221,9 +214,6 @@ func TestApplyPatch(t *testing.T) {
 		{`{"pinport_client_allowlist":"192.0.2.1/32"}`, "pinport_client_allowlist"},
 		{`{"pinport_client_allowlist":[123]}`, "pinport_client_allowlist[0]"},
 		{`{"pinport_egress_probe_interval":"invalid"}`, "pinport_egress_probe_interval"},
-		{`{"ipquality_sources":{"rdap":[]}}`, "ipquality_sources.rdap"},
-		{`{"ipquality_sources":{"rdap":{"enabled":"false"}}}`, "ipquality_sources.rdap.enabled"},
-		{`{"ipquality_sources":{"rdap":{"min_interval":1}}}`, "ipquality_sources.rdap.min_interval"},
 		{`null`, ""},
 		{`[]`, ""},
 		{`false`, ""},

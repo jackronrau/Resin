@@ -5,110 +5,100 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/pprof"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
-	"github.com/Resinat/Resin/internal/ext/ipquality"
-	"github.com/Resinat/Resin/internal/ext/ipquality/source"
+	"github.com/Resinat/Resin/internal/ext/extstate"
+	"github.com/Resinat/Resin/internal/ext/ipquality/migrations"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
-	"github.com/Resinat/Resin/internal/ext/ipquality/wiring"
-	"github.com/Resinat/Resin/internal/geoip"
-	"github.com/Resinat/Resin/internal/node"
 )
 
-// ChainOptions writes a local GeoIP fixture and injects offline provider
-// responses. The channel reports which node made the first egress trace.
-func ChainOptions(t testing.TB, cacheDir string, ip netip.Addr, country string) (wiring.Options, <-chan node.Hash) {
+// FakeCheckService starts a loopback service for tests that only need offline responses.
+func FakeCheckService(t testing.TB) string {
 	t.Helper()
-	fixture, err := json.Marshal(countryFixture{ip: country})
+	return startCheckService(t, func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"ok":true,"summary":{},"sources":{}}`)
+	})
+}
+
+// ChainOptions returns a loopback service URL and signals its first check of ip.
+func ChainOptions(t testing.TB, ip netip.Addr) (string, <-chan struct{}) {
+	t.Helper()
+	_, path, _, _ := runtime.Caller(0)
+	sample, err := os.ReadFile(filepath.Join(filepath.Dir(path), "../../checkservice/testdata/check_ip_8.8.8.8.json"))
 	if err != nil {
-		t.Fatalf("encode GeoIP fixture: %v", err)
+		t.Fatalf("read check service fixture: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(cacheDir, "country.mmdb"), fixture, 0o600); err != nil {
-		t.Fatalf("write GeoIP fixture: %v", err)
-	}
-
-	const traceURL = "https://cloudflare.com/cdn-cgi/trace"
-	address := ip.String()
-	responses := map[string]string{
-		traceURL: "ip=" + address + "\n",
-		"https://proxycheck.io/v2/" + address + "?vpn=1&asn=1&risk=1": fmt.Sprintf(
-			`{"status":"ok",%q:{"risk":20,"proxy":"no","type":"Residential"}}`, address),
-		"https://scamalytics.com/ip/" + address:                     `<div class="score">Fraud Score: <strong>10</strong></div>`,
-		"https://api.stopforumspam.org/api?ip=" + address + "&json": `{"success":1,"ip":{"appears":0,"frequency":0}}`,
-	}
-	firstCheck := make(chan node.Hash, 1)
-	var firstTrace sync.Once
-	return wiring.Options{
-		GeoIPOpen: openCountryFixture,
-		Sources:   []source.Source{source.NewProxycheck(), source.NewScamalytics(), source.NewStopForumSpam()},
-		FetcherFactory: func(candidate ipquality.Node) source.Fetcher {
-			return fetchFunc(func(_ context.Context, url string, _ http.Header) ([]byte, error) {
-				if url == traceURL {
-					firstTrace.Do(func() { firstCheck <- candidate.Hash })
-				}
-				body, ok := responses[url]
-				if !ok {
-					return nil, fmt.Errorf("no fixture for %s", url)
-				}
-				return []byte(body), nil
-			})
-		},
-	}, firstCheck
+	sample = bytes.ReplaceAll(sample, []byte(`"8.8.8.8"`), []byte(fmt.Sprintf("%q", ip.String())))
+	firstCheck := make(chan struct{})
+	var once sync.Once
+	url := startCheckService(t, func(w http.ResponseWriter, r *http.Request) {
+		if query := r.URL.Query(); query.Get("ip") != ip.String() || len(query) != 1 {
+			t.Errorf("unexpected check query %s", r.URL.RawQuery)
+			http.Error(w, "unexpected check query", http.StatusBadRequest)
+			return
+		}
+		once.Do(func() { close(firstCheck) })
+		w.Write(sample)
+	})
+	return url, firstCheck
 }
 
-type countryFixture map[netip.Addr]string
-
-func (f countryFixture) Lookup(ip netip.Addr) string { return f[ip.Unmap()] }
-func (countryFixture) Close() error                  { return nil }
-
-func openCountryFixture(path string) (geoip.GeoReader, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var fixture countryFixture
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		return nil, err
-	}
-	return fixture, nil
+func startCheckService(t testing.TB, check http.HandlerFunc) string {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"ok":true}`)
+	})
+	mux.HandleFunc("GET /check", check)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server.URL
 }
 
-type fetchFunc func(context.Context, string, http.Header) ([]byte, error)
-
-func (f fetchFunc) Get(ctx context.Context, url string, headers http.Header) ([]byte, error) {
-	return f(ctx, url, headers)
+// MigrateLegacyQuality applies only the first migration so tests can seed
+// records from before the switchover.
+func MigrateLegacyQuality(t testing.TB, db *sql.DB) {
+	t.Helper()
+	legacy := fstest.MapFS{}
+	for _, name := range []string{"000001_ext_ip_quality.up.sql", "000001_ext_ip_quality.down.sql"} {
+		data, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy[name] = &fstest.MapFile{Data: data}
+	}
+	if err := extstate.Migrate(db, legacy, ".", "ext_ipquality_schema_migrations"); err != nil {
+		t.Fatal(err)
+	}
 }
 
-// CheckPersistedQuality waits for the worker to write the fixture's score and
-// GeoIP country to state.db.
-func CheckPersistedQuality(t testing.TB, ctx context.Context, db *sql.DB, ip netip.Addr, country string) {
+// CheckPersistedQuality waits for the fixture result to replace the pending row.
+func CheckPersistedQuality(t testing.TB, ctx context.Context, db *sql.DB, ip netip.Addr) {
 	t.Helper()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		var status string
-		var score, sourceCount int
-		var gotCountry string
-		err := db.QueryRowContext(ctx, "SELECT status, score, source_count, country FROM ext_ip_quality WHERE ip = ?", ip.String()).
-			Scan(&status, &score, &sourceCount, &gotCountry)
-		if !errors.Is(err, sql.ErrNoRows) {
-			if err != nil {
-				t.Fatalf("read quality row for %s: %v", ip, err)
-			}
-			// Risks of 0, 10 and 20 yield a summary score of 90.
-			if status != store.StatusOK || score != 90 || sourceCount != 3 || gotCountry != country {
-				t.Errorf("quality row for %s = (%s, %d, %d, %q), want (ok, 90, 3, %q)",
-					ip, status, score, sourceCount, gotCountry, country)
+		record, err := store.New(db).Get(ip.String())
+		if err != nil {
+			t.Fatalf("read quality row for %s: %v", ip, err)
+		}
+		if record.Status != store.StatusPending {
+			if record.Status != store.StatusOK || record.Score == nil || *record.Score != 21 ||
+				record.Usage == nil || *record.Usage != "hosting" || record.IsNative == nil ||
+				!*record.IsNative || record.Country == nil || *record.Country != "us" || record.SourceCount != 3 {
+				t.Errorf("unexpected quality row for %s: %+v", ip, record)
 			}
 			return
 		}

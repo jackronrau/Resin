@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,10 @@ import (
 	"github.com/Resinat/Resin/internal/config"
 	"github.com/Resinat/Resin/internal/ext/extconfig"
 	"github.com/Resinat/Resin/internal/ext/extruntime"
+	"github.com/Resinat/Resin/internal/ext/extstate"
+	"github.com/Resinat/Resin/internal/ext/ipquality/wiring"
 	"github.com/Resinat/Resin/internal/ext/ipquality/wiring/testsupport"
+	"github.com/Resinat/Resin/internal/geoip"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/node"
@@ -483,9 +487,21 @@ func TestBootstrapRestart_IPQualityChain(t *testing.T) {
 	}
 	parsed := nodes[0]
 	hash := node.HashFromRawOptions(parsed.RawOptions)
+	serviceURL, firstCheck := testsupport.ChainOptions(t, egressIP)
 
 	if !t.Run("seed persistence", func(t *testing.T) {
 		engine := bootstrapExtTestPersistence(t, envCfg)
+		db := openExtTestState(t, envCfg.StateDir)
+		testsupport.MigrateLegacyQuality(t, db)
+		if _, err := db.Exec(`INSERT INTO ext_config (key, value_json, updated_at_ns) VALUES
+			('ipquality_service_url', ?, 1), ('ipquality_sources', ?, 1)`,
+			strconv.Quote(serviceURL), `{"retired_source":{"enabled":true}}`); err != nil {
+			t.Fatalf("seed check service and legacy config: %v", err)
+		}
+		if _, err := db.Exec(`INSERT INTO ext_ip_quality (ip, status, score, checked_at_ns, updated_at_ns)
+			VALUES (?, 'ok', 90, 1, 1)`, egressIP.String()); err != nil {
+			t.Fatalf("seed legacy IP quality: %v", err)
+		}
 		now := time.Now().UnixNano()
 		if err := engine.UpsertSubscription(model.Subscription{
 			ID:               subID,
@@ -531,8 +547,7 @@ func TestBootstrapRestart_IPQualityChain(t *testing.T) {
 	}
 
 	engine := bootstrapExtTestPersistence(t, envCfg)
-	const country = "us"
-	opts, firstCheck := testsupport.ChainOptions(t, envCfg.CacheDir, egressIP, country)
+	writeExtTestGeoIPFixture(t, envCfg.CacheDir)
 	listener, port := reserveExtTestPort(t)
 	envCfg.ResinPort = port
 	if err := listener.Close(); err != nil {
@@ -542,31 +557,34 @@ func TestBootstrapRestart_IPQualityChain(t *testing.T) {
 	// Bound the check from before boot so periodic reconciliation cannot satisfy it.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	app, err := newResinAppWithIPQualityOptions(envCfg, engine, opts)
+	app, err := newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{}, geoip.MMDBOpen)
 	if err != nil {
 		t.Fatalf("restart Resin: %v", err)
 	}
 	t.Cleanup(func() { testsupport.ShutdownAndCheckWorkers(t, app.shutdown) })
 
 	select {
-	case got := <-firstCheck:
-		// A worker only reaches the trace after taking a job for a healthy node
-		// whose outbound was initialized during bootstrap.
-		if got != hash {
-			t.Fatalf("startup scan checked node %s, want %s", got.Hex(), hash.Hex())
-		}
+	case <-firstCheck:
 	case <-ctx.Done():
 		t.Fatalf("startup scan did not start a check for %s: %v", egressIP, ctx.Err())
 	}
 
 	db := openExtTestStateReadOnly(t, envCfg.StateDir)
-	testsupport.CheckPersistedQuality(t, ctx, db, egressIP, country)
+	testsupport.CheckPersistedQuality(t, ctx, db, egressIP)
+	assertExtStartupMigration(t, db, "ext_ipquality_schema_migrations", 2)
 }
 
 func TestResinAppMountsExtConfig(t *testing.T) {
 	envCfg := newExtStartupEnv(t)
 	baseline := extruntime.OpenHandles()
 	want := extconfig.Default()
+	want.IPQualityServiceURL = testsupport.FakeCheckService(t)
+	if !t.Run("seed offline check service", func(t *testing.T) {
+		bootstrapExtTestPersistence(t, envCfg)
+		seedExtTestCheckService(t, envCfg.StateDir, want.IPQualityServiceURL)
+	}) {
+		return
+	}
 
 	if !t.Run("first startup", func(t *testing.T) {
 		app := startExtTestApp(t, envCfg)
@@ -612,8 +630,9 @@ func TestResinAppStartupFailureClosesExtDB(t *testing.T) {
 	envCfg.ResinPort = port
 
 	engine := bootstrapExtTestPersistence(t, envCfg)
+	seedExtTestCheckService(t, envCfg.StateDir, testsupport.FakeCheckService(t))
 	writeExtTestGeoIPFixture(t, envCfg.CacheDir)
-	app, err := newResinApp(envCfg, engine)
+	app, err := newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{}, geoip.MMDBOpen)
 	if app != nil {
 		t.Cleanup(func() { app.shutdown(context.Background()) })
 	}
@@ -694,7 +713,7 @@ func startExtTestApp(t *testing.T, envCfg *config.EnvConfig) *resinApp {
 	if err := listener.Close(); err != nil {
 		t.Fatalf("release reserved loopback port: %v", err)
 	}
-	app, err := newResinApp(envCfg, engine)
+	app, err := newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{}, geoip.MMDBOpen)
 	if err != nil {
 		t.Fatalf("newResinApp: %v", err)
 	}
@@ -723,6 +742,29 @@ func assertExtConfigResponse(t *testing.T, response *httptest.ResponseRecorder, 
 	}
 	if !reflect.DeepEqual(&got, want) {
 		t.Errorf("extension configuration = %+v, want %+v", got, *want)
+	}
+}
+
+func openExtTestState(t *testing.T, stateDir string) *sql.DB {
+	t.Helper()
+	db, err := extstate.Open(stateDir)
+	if err != nil {
+		t.Fatalf("open extension state: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close extension state: %v", err)
+		}
+	})
+	return db
+}
+
+func seedExtTestCheckService(t *testing.T, stateDir, serviceURL string) {
+	t.Helper()
+	db := openExtTestState(t, stateDir)
+	if _, err := db.Exec(`INSERT INTO ext_config (key, value_json, updated_at_ns) VALUES
+		('ipquality_service_url', ?, 1)`, strconv.Quote(serviceURL)); err != nil {
+		t.Fatalf("seed offline check service: %v", err)
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"net/netip"
 
 	"github.com/Resinat/Resin/internal/ext/ipquality"
-	"github.com/Resinat/Resin/internal/ext/ipquality/source"
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/topology"
 )
@@ -48,15 +47,4 @@ func (v nodeView) RangeEgressIPs(visit func(netip.Addr) bool) {
 		ip := entry.GetEgressIP().Unmap()
 		return !ip.Is4() || visit(ip)
 	})
-}
-
-func (v nodeView) fetcher(candidate ipquality.Node) source.Fetcher {
-	entry, ok := v.pool.GetEntry(candidate.Hash)
-	if !ok || !v.healthyAndEnabled(entry) {
-		return nil
-	}
-	if outbound := entry.Outbound.Load(); outbound != nil {
-		return ipquality.NewOutboundFetcher(*outbound)
-	}
-	return nil
 }

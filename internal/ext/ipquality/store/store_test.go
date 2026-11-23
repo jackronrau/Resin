@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Resinat/Resin/internal/ext/ipquality/checkservice"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
 )
 
@@ -26,8 +27,7 @@ func TestStoreCRUDAndMissingIPs(t *testing.T) {
 	pending := store.Record{IP: ip, Status: store.StatusPending, CheckedAtNS: 11, UpdatedAtNS: 12}
 	seed(t, s, pending)
 	assertHas(t, s, ip, true)
-	pending.RiskScores = []store.RiskScore{}
-	pending.Raw = map[string]json.RawMessage{}
+	pending.RiskScores.Sources = []checkservice.SourceStatus{}
 	assertRecord(t, s, pending)
 	if got, err := s.Stats(); err != nil || !maps.Equal(got, map[string]int{
 		store.StatusPending: 1, store.StatusOK: 0, store.StatusInsufficientSources: 0, store.StatusFailed: 0,
@@ -39,8 +39,11 @@ func TestStoreCRUDAndMissingIPs(t *testing.T) {
 		IP: ip, Status: store.StatusOK, Score: new(76), Usage: new("residential"), UsageDisputed: true,
 		IsNative: new(false), Country: new("us"), ASN: new(64510), ASOrg: new("Example"),
 		BlacklistHits: new(0), SourceCount: 3, CheckedAtNS: 20, UpdatedAtNS: 21,
-		RiskScores: []store.RiskScore{{Source: "source-a", Value: 15.5}, {Source: "source-b", Value: 22}, {Source: "source-c", Value: 35}},
-		Raw:        map[string]json.RawMessage{"source-a": json.RawMessage(`{"risk":15.5}`), "source-b": json.RawMessage(`22`)},
+		RiskScores: store.RiskScores{
+			Sources: []checkservice.SourceStatus{{Source: "ippure", OK: true, Status: 200, MS: 17}},
+			Summary: &checkservice.ResultSummary{Risk: new(15.5)},
+		},
+		Raw: json.RawMessage(`{"ok":true}`),
 	}
 	seed(t, s, complete,
 		store.Record{IP: "192.0.2.2", Status: store.StatusPending},
@@ -143,50 +146,43 @@ func TestStoreRawTruncation(t *testing.T) {
 	const capBytes = 64 * 1024
 	inputs := map[string]json.RawMessage{
 		"oversized":    json.RawMessage(`{"text":"` + strings.Repeat("a", capBytes) + `"}`),
-		"escaped":      json.RawMessage(`"` + strings.Repeat("<", capBytes/2) + `"`),
+		"escaped":      json.RawMessage(`"` + strings.Repeat("<", capBytes) + `"`),
 		"utf8":         json.RawMessage(`"` + strings.Repeat("界", capBytes/2) + `"`),
 		"exactly_cap":  json.RawMessage(`"` + strings.Repeat("b", capBytes-2) + `"`),
 		"small_object": json.RawMessage(`{"ok":true}`),
 	}
 	const ip = "192.0.2.1"
-	seed(t, s, store.Record{IP: ip, Status: store.StatusOK, Raw: inputs})
-	var storedJSON []byte
-	if err := db.QueryRow(`SELECT raw_json FROM ext_ip_quality WHERE ip = ?`, ip).Scan(&storedJSON); err != nil {
-		t.Fatal(err)
-	}
-	var stored map[string]json.RawMessage
-	if err := json.Unmarshal(storedJSON, &stored); err != nil {
-		t.Fatal(err)
-	}
-	if len(stored) != len(inputs) {
-		t.Fatalf("stored %d sources, want %d", len(stored), len(inputs))
-	}
-	for _, name := range []string{"oversized", "escaped", "utf8"} {
+	for name, input := range inputs {
 		t.Run(name, func(t *testing.T) {
-			value := stored[name]
-			if len(value) > capBytes || len(value) < capBytes-6 {
-				t.Fatalf("stored source size = %d, want close to %d without exceeding it", len(value), capBytes)
-			}
-			var preview struct {
-				Truncated bool   `json:"truncated"`
-				Prefix    string `json:"prefix"`
-			}
-			if err := json.Unmarshal(value, &preview); err != nil {
+			seed(t, s, store.Record{IP: ip, Status: store.StatusOK, Raw: input})
+			var stored []byte
+			if err := db.QueryRow(`SELECT raw_json FROM ext_ip_quality WHERE ip = ?`, ip).Scan(&stored); err != nil {
 				t.Fatal(err)
 			}
-			if !preview.Truncated || preview.Prefix == "" || !strings.HasPrefix(string(inputs[name]), preview.Prefix) {
-				t.Fatal("stored response is missing a marked prefix of the original value")
+			if len(input) <= capBytes {
+				if !slices.Equal(stored, input) {
+					t.Fatal("response was changed")
+				}
+			} else {
+				if len(stored) > capBytes || len(stored) < capBytes-6 {
+					t.Fatalf("stored response size = %d, want close to %d without exceeding it", len(stored), capBytes)
+				}
+				var preview struct {
+					Truncated bool   `json:"truncated"`
+					Prefix    string `json:"prefix"`
+				}
+				if err := json.Unmarshal(stored, &preview); err != nil {
+					t.Fatal(err)
+				}
+				if !preview.Truncated || preview.Prefix == "" || !strings.HasPrefix(string(input), preview.Prefix) {
+					t.Fatal("stored response is missing a marked prefix of the original value")
+				}
+			}
+			record, err := s.Get(ip)
+			if err != nil || !slices.Equal(record.Raw, stored) {
+				t.Fatalf("Get did not return the stored response, err = %v", err)
 			}
 		})
-	}
-	for _, name := range []string{"exactly_cap", "small_object"} {
-		if !slices.Equal(stored[name], inputs[name]) {
-			t.Errorf("source %q was changed", name)
-		}
-	}
-	record, err := s.Get(ip)
-	if err != nil || !reflect.DeepEqual(record.Raw, stored) {
-		t.Fatalf("Get did not return the stored responses, err = %v", err)
 	}
 }
 

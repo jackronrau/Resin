@@ -2,9 +2,8 @@ package extconfig
 
 import (
 	"fmt"
-	"maps"
 	"net/netip"
-	"slices"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -22,7 +21,7 @@ func (e *ValidationError) Error() string {
 	return e.Field + ": " + e.Message
 }
 
-// Validate normalizes the allowlist in place and checks configuration bounds.
+// Validate normalizes the allowlist and service URL in place and checks configuration bounds.
 func Validate(c *Config) error {
 	if c == nil {
 		return &ValidationError{Message: "configuration is required"}
@@ -51,18 +50,14 @@ func Validate(c *Config) error {
 	if c.IPQualityReconcileInterval.Std() <= 0 {
 		return &ValidationError{Field: "ipquality_reconcile_interval", Message: "must be greater than 0s"}
 	}
-	for _, name := range slices.Sorted(maps.Keys(c.IPQualitySources)) {
-		field := "ipquality_sources." + name
-		if !slices.Contains(sourceNames[:], name) {
-			return &ValidationError{Field: field, Message: "unknown source"}
-		}
-		interval := c.IPQualitySources[name].MinInterval.Std()
-		if interval < 0 || interval > time.Hour {
-			return &ValidationError{Field: field + ".min_interval", Message: "must be between 0s and 1h"}
-		}
-		if name == SourceScamalytics && interval < scamalyticsMinInterval {
-			return &ValidationError{Field: field + ".min_interval", Message: "must be at least 10s"}
-		}
+	serviceURL, err := url.Parse(c.IPQualityServiceURL)
+	if err != nil || (serviceURL.Scheme != "http" && serviceURL.Scheme != "https") ||
+		serviceURL.Hostname() == "" || strings.ContainsAny(c.IPQualityServiceURL, "?#") {
+		return &ValidationError{Field: "ipquality_service_url", Message: "must be an absolute HTTP or HTTPS URL with a host and without a query or fragment"}
+	}
+	c.IPQualityServiceURL = strings.TrimRight(c.IPQualityServiceURL, "/")
+	if timeout := c.IPQualityServiceTimeout.Std(); timeout < time.Second || timeout > 5*time.Minute {
+		return &ValidationError{Field: "ipquality_service_timeout", Message: "must be between 1s and 5m"}
 	}
 	return nil
 }
