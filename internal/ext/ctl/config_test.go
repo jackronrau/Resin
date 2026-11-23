@@ -9,7 +9,11 @@ import (
 )
 
 func TestCtlConfigGet(t *testing.T) {
-	const body = "{\n  \"workers\": 4, \"hostname\": \"resin.example\", \"unset\": null, \"sources\": { \"dns\": { \"enabled\": true } }\n}\n"
+	const body = `{
+  "ipquality_workers": 4, "ipquality_service_url": "https://check.example",
+  "ipquality_service_timeout": "30s", "metadata": { "display": { "label": "Resin" } }, "unset": null
+}
+`
 	for _, tc := range []struct {
 		name       string
 		args       []string
@@ -18,14 +22,14 @@ func TestCtlConfigGet(t *testing.T) {
 		stderr     string
 		tableLines []string
 	}{
-		{name: "table", tableLines: []string{"KEY VALUE", "hostname resin.example", `sources {"dns":{"enabled":true}}`, "unset -", "workers 4"}},
+		{name: "table", tableLines: []string{"KEY VALUE", "ipquality_service_timeout 30s", "ipquality_service_url https://check.example", "ipquality_workers 4", `metadata {"display":{"label":"Resin"}}`, "unset -"}},
 		{name: "raw", args: []string{"--json"}, stdout: body},
-		{name: "one key", args: []string{"hostname"}, stdout: "resin.example\n"},
-		{name: "dotted key", args: []string{"sources.dns.enabled"}, stdout: "true\n"},
-		{name: "raw key", args: []string{"sources", "--json"}, stdout: `{ "dns": { "enabled": true } }`},
-		{name: "raw string key", args: []string{"--json", "hostname"}, stdout: `"resin.example"`},
+		{name: "one key", args: []string{"ipquality_service_url"}, stdout: "https://check.example\n"},
+		{name: "dotted key", args: []string{"metadata.display.label"}, stdout: "Resin\n"},
+		{name: "raw key", args: []string{"metadata", "--json"}, stdout: `{ "display": { "label": "Resin" } }`},
+		{name: "raw string key", args: []string{"--json", "ipquality_service_timeout"}, stdout: `"30s"`},
 		{name: "unknown key", args: []string{"missing"}, status: 1, stderr: "error: unknown config key \"missing\"\n"},
-		{name: "unknown dotted key", args: []string{"workers.extra"}, status: 1, stderr: "error: unknown config key \"workers.extra\"\n"},
+		{name: "unknown dotted key", args: []string{"ipquality_workers.extra"}, status: 1, stderr: "error: unknown config key \"ipquality_workers.extra\"\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, request := serveResponse(t, http.StatusOK, body)
@@ -48,8 +52,8 @@ func TestCtlConfigGet(t *testing.T) {
 }
 
 func TestCtlConfigSet(t *testing.T) {
-	const response = `{"hostname":"resin.example","workers":6}`
-	const expectedPatch = `{"workers":6,"enabled":false,"hostname":"resin.example","interval":"5m","allowlist":["127.0.0.1/32"],"sources":{"dns":{"enabled":true,"limit":1.5}},"number":9007199254740993,"string":"false","equation":"a=b"}`
+	const response = `{"ipquality_service_timeout":"45s","ipquality_workers":6}`
+	const expectedPatch = `{"ipquality_workers":6,"ipquality_service_timeout":"45s","pinport_exclude_from_pool":false,"ipquality_service_url":"https://check.example","pinport_client_allowlist":["127.0.0.1/32"],"metadata":{"display":{"label":"Resin","scale":1.5}},"number":9007199254740993,"string":"false","equation":"a=b"}`
 	for _, tc := range []struct {
 		name     string
 		raw      bool
@@ -68,12 +72,12 @@ func TestCtlConfigSet(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, request := serveResponse(t, tc.httpCode, tc.body)
-			args := []string{"--server", server, "--token", "t", "config", "set", "workers=6"}
+			args := []string{"--server", server, "--token", "t", "config", "set", "ipquality_workers=6"}
 			if tc.raw {
 				args = append(args, "--json")
 			}
-			args = append(args, "enabled=false", "hostname=resin.example", "interval=5m",
-				`allowlist=["127.0.0.1/32"]`, "sources.dns.enabled=true", "sources.dns.limit=1.5",
+			args = append(args, "ipquality_service_timeout=45s", "ipquality_service_url=https://check.example", "pinport_exclude_from_pool=false",
+				`pinport_client_allowlist=["127.0.0.1/32"]`, "metadata.display.label=Resin", "metadata.display.scale=1.5",
 				"number=9007199254740993", `string="false"`, "equation=a=b")
 			status, stdout, stderr := runCommand(Env{}, args...)
 			if status != tc.exitCode || stderr != tc.stderr {
@@ -85,7 +89,7 @@ func TestCtlConfigSet(t *testing.T) {
 					t.Errorf("stdout = %q, want %q", stdout, tc.body)
 				}
 			case tc.exitCode == 0:
-				requireTable(t, stdout, []string{"KEY VALUE", "hostname resin.example", "workers 6"})
+				requireTable(t, stdout, []string{"KEY VALUE", "ipquality_service_timeout 45s", "ipquality_workers 6"})
 			case stdout != "":
 				t.Errorf("unexpected stdout %q", stdout)
 			}

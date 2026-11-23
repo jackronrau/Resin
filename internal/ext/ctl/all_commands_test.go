@@ -17,7 +17,7 @@ func TestCtlAllCommands(t *testing.T) {
 		portRoute  = "/api/v1/ext/pinned-ports"
 		portItem   = portRoute + "/binding-1"
 		configURL  = "/api/v1/ext/config"
-		configJSON = `{"ipquality_sources":{"scamalytics":{"enabled":false}}}`
+		configJSON = `{"ipquality_service_url":"https://check.example","ipquality_service_timeout":"45s"}`
 	)
 	var mu sync.Mutex
 	var requests []recordedRequest
@@ -80,9 +80,9 @@ func TestCtlAllCommands(t *testing.T) {
 			[]recordedRequest{portLookup, {method: http.MethodPost, path: portItem + "/actions/switch", body: `{"to_ip":"192.0.2.13"}`}}},
 		{[]string{"port", "export", "--ids", "binding-1"},
 			[]recordedRequest{{method: http.MethodGet, path: portRoute + "/export", query: "format=bitbrowser&ids=binding-1"}}},
-		{[]string{"config", "get", "ipquality_sources.scamalytics.enabled"}, []recordedRequest{{method: http.MethodGet, path: configURL}}},
-		{[]string{"config", "set", "ipquality_sources.scamalytics.enabled=false"},
-			[]recordedRequest{{method: http.MethodPatch, path: configURL, body: configJSON}}},
+		{[]string{"config", "get", "ipquality_service_url"}, []recordedRequest{{method: http.MethodGet, path: configURL}}},
+		{[]string{"config", "set", "ipquality_service_timeout=45s"},
+			[]recordedRequest{{method: http.MethodPatch, path: configURL, body: `{"ipquality_service_timeout":"45s"}`}}},
 	} {
 		t.Run(strings.Join(tc.args[:2], "/"), func(t *testing.T) {
 			args := append([]string{"--server", server.URL, "--token", token}, tc.args...)

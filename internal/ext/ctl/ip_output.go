@@ -134,7 +134,7 @@ func writeIPStats(w io.Writer, body []byte) error {
 		rows = append(rows, []string{status, formatValue(stats.StatusCounts[status])})
 	}
 	service := stats.Service
-	health := "unknown"
+	health := formatValue(nil)
 	if service.Healthy != nil {
 		health = "abnormal"
 		if *service.Healthy {

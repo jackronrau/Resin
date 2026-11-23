@@ -100,14 +100,27 @@ func TestCtlIPStats(t *testing.T) {
   "service": {"url":"https://check.example","healthy":true,"last_health_at_ns":12,"last_health_error":null,
               "consecutive_failures":4,"last_check_at_ns":15,"last_check_error":"unavailable"}
 }`
-	checkIPOutput(t, recordedRequest{method: http.MethodGet, path: ipTestPath + "/stats"},
-		body, []string{
-			"field value", "queue.high 1", "queue.healthy 2", "queue.other 3", "queue_length 6",
-			"in_flight 4", "completed 9007199254740993", "status_counts", "status count",
-			"failed 1", "insufficient_sources 3", "ok 10", "pending 2",
-			"service", "url https://check.example", "healthy normal", "last_health_at_ns 12", "last_health_error -",
-			"consecutive_failures 4", "last_check_at_ns 15", "last_check_error unavailable",
-		}, "stats")
+	for _, tc := range []struct {
+		name   string
+		health string
+		want   string
+	}{
+		{name: "healthy", health: "true", want: "normal"},
+		{name: "unhealthy", health: "false", want: "abnormal"},
+		{name: "unknown", health: "null", want: "-"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := strings.Replace(body, `"healthy":true`, `"healthy":`+tc.health, 1)
+			checkIPOutput(t, recordedRequest{method: http.MethodGet, path: ipTestPath + "/stats"},
+				response, []string{
+					"field value", "queue.high 1", "queue.healthy 2", "queue.other 3", "queue_length 6",
+					"in_flight 4", "completed 9007199254740993", "status_counts", "status count",
+					"failed 1", "insufficient_sources 3", "ok 10", "pending 2",
+					"service", "url https://check.example", "healthy " + tc.want, "last_health_at_ns 12", "last_health_error -",
+					"consecutive_failures 4", "last_check_at_ns 15", "last_check_error unavailable",
+				}, "stats")
+		})
+	}
 }
 
 func TestCtlIPErrors(t *testing.T) {
