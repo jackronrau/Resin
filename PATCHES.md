@@ -36,5 +36,6 @@ known conflict points.
 | `internal/probe/egress_hint_test.go` | egress interval hint tests | verify shorter hints apply and longer or invalid hints leave due times unchanged | R4b |
 | `cmd/resin/app_runtime.go` | `resinApp.pinport`, `buildNetworkServers`, `shutdown` | start pinned-port wiring and close it before the shared extension database | R4b |
 | `cmd/resin/pinport_wiring_test.go` | `TestResinAppPinportWiring`, `TestResinAppPinportStartupFailureReleasesListener` | verify restored listeners, authenticated CONNECT, routing exclusion, probe hints, and startup failure cleanup | R4b |
+| `cmd/resin/app_runtime.go` | `buildNetworkServers` | mount pinned-port management routes and supply the GeoIP country lookup | R4d |
 
 Upstream base: v1.4.1 (`8e9f74e`).

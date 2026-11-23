@@ -409,6 +409,8 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine, qualityOpts wi
 		Probe:      a.topoRuntime.probeMgr,
 		Token:      a.envCfg.ProxyToken,
 		ListenHost: a.envCfg.ListenAddress,
+		Registry:   a.ext.Ext().Registry,
+		GeoCountry: a.geoSvc.Lookup,
 	})
 	if err != nil {
 		return fmt.Errorf("pinport runtime: %w", err)
