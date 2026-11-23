@@ -96,6 +96,11 @@ func New(stateDir string, pool *topology.GlobalNodePool, triggerProbe func(node.
 	return r, nil
 }
 
+// Ext returns the shared extension runtime owned by r.
+func (r *Runtime) Ext() *extruntime.Runtime {
+	return r.ext
+}
+
 // Start applies the current settings, starts workers and seeds the queue with
 // the restored topology. Call it after bootstrap and before serving the API.
 func (r *Runtime) Start() {

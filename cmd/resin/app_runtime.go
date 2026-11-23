@@ -17,6 +17,7 @@ import (
 	"github.com/Resinat/Resin/internal/buildinfo"
 	"github.com/Resinat/Resin/internal/config"
 	"github.com/Resinat/Resin/internal/ext/ipquality/wiring"
+	pinportwiring "github.com/Resinat/Resin/internal/ext/pinport/wiring"
 	"github.com/Resinat/Resin/internal/geoip"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/netutil"
@@ -43,6 +44,7 @@ type resinApp struct {
 	endpointManager *endpointRuntimeManager
 	transportPool   *proxy.OutboundTransportPool
 	ext             *wiring.Runtime
+	pinport         *pinportwiring.Runtime
 }
 
 func run() error {
@@ -398,6 +400,19 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine, qualityOpts wi
 		return fmt.Errorf("extension runtime: %w", err)
 	}
 	a.ext = extRT
+	extConfig := a.ext.Ext().Config
+	a.pinport, err = pinportwiring.Start(context.Background(), pinportwiring.Deps{
+		DB:         extConfig.StateDB(),
+		Config:     extConfig,
+		Pool:       a.topoRuntime.pool,
+		Router:     a.topoRuntime.router,
+		Probe:      a.topoRuntime.probeMgr,
+		Token:      a.envCfg.ProxyToken,
+		ListenHost: a.envCfg.ListenAddress,
+	})
+	if err != nil {
+		return fmt.Errorf("pinport runtime: %w", err)
+	}
 
 	apiSrv := api.NewServerWithAddress(
 		a.envCfg.ListenAddress,
@@ -566,6 +581,9 @@ func (a *resinApp) shutdown(ctx context.Context) {
 		log.Printf("Server shutdown error: %v", err)
 	}
 	log.Println("Resin server stopped")
+	if err := a.pinport.Close(); err != nil {
+		log.Printf("Pinport runtime close error: %v", err)
+	}
 	if err := a.ext.Close(); err != nil {
 		log.Printf("Extension runtime close error: %v", err)
 	}
