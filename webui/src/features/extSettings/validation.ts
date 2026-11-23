@@ -1,7 +1,6 @@
 import { HOUR, parseDuration, SECOND } from "./duration";
 import { allowlistEntries } from "./form";
 import type { FieldError, FormValues } from "./form";
-import { SOURCE_NAMES } from "./types";
 
 function isIPv4(value: string): boolean {
   const octets = value.split(".");
@@ -42,6 +41,44 @@ function validHost(host: string): boolean {
   return hostname.length <= 253 && hostname.split(".").every(
     (label) => /^[a-zA-Z0-9-]{1,63}$/.test(label) && !label.startsWith("-") && !label.endsWith("-"),
   );
+}
+
+// Match Go's net/url authority rules. The browser URL parser rewrites some
+// inputs and applies different rules to hosts, ports, and IPv6 zones.
+const INVALID_URL_HOST_CHARACTER = /[^a-zA-Z0-9!"$&'()*+,\-.:;<=>%[\]_~\u0080-\uFFFF]/;
+const OPTIONAL_URL_PORT = /^(?::[0-9]*)?$/;
+
+function validServiceURL(value: string): boolean {
+  if (/[^\x20-\x7e\u0080-\uFFFF]|[?#]|%(?![0-9a-fA-F]{2})/.test(value)) return false;
+  const authority = /^https?:\/\/([^/]*)/i.exec(value)?.[1];
+  if (!authority) return false;
+
+  const userEnd = authority.lastIndexOf("@");
+  if (userEnd !== -1 && /[^a-zA-Z0-9.!$&'()*+,\-:;=%@_~]/.test(authority.slice(0, userEnd))) return false;
+  const host = authority.slice(userEnd + 1);
+  if (INVALID_URL_HOST_CHARACTER.test(host) || host.lastIndexOf("[") > 0) return false;
+
+  if (host.startsWith("[")) {
+    const end = host.lastIndexOf("]");
+    if (end === -1 || !OPTIONAL_URL_PORT.test(host.slice(end + 1))) return false;
+
+    const literal = host.slice(1, end);
+    const zoneStart = literal.indexOf("%25");
+    if (zoneStart === -1) return ipBitLength(literal) === 128;
+    const zone = literal.slice(zoneStart + 3);
+    if (!zone || ipBitLength(literal.slice(0, zoneStart)) !== 128) return false;
+
+    for (const [escape] of zone.matchAll(/%[0-9a-fA-F]{2}/g)) {
+      const decoded = String.fromCharCode(Number.parseInt(escape.slice(1), 16));
+      if (decoded !== " " && INVALID_URL_HOST_CHARACTER.test(decoded)) return false;
+    }
+    return true;
+  }
+
+  const portStart = host.indexOf(":");
+  return host !== "" && portStart !== 0
+    && (portStart === -1 || OPTIONAL_URL_PORT.test(host.slice(portStart)))
+    && !/%(?!25|[89a-fA-F])/.test(host);
 }
 
 export function validateForm(values: FormValues): FieldError[] {
@@ -85,18 +122,11 @@ export function validateForm(values: FormValues): FieldError[] {
     ns <= 0n ? "must be greater than 0s" : undefined
   ));
 
-  const names = new Set<string>(SOURCE_NAMES);
-  for (const name of Object.keys(values.ipquality_sources).sort()) {
-    const field = `ipquality_sources.${name}`;
-    if (!names.has(name)) {
-      add(field, "unknown source");
-      continue;
-    }
-    const source = values.ipquality_sources[name as keyof FormValues["ipquality_sources"]];
-    duration(`${field}.min_interval`, source.min_interval, (ns) => {
-      if (ns < 0n || ns > HOUR) return "must be between 0s and 1h";
-      if (name === "scamalytics" && ns < 10n * SECOND) return "must be at least 10s";
-    });
+  if (!validServiceURL(values.ipquality_service_url)) {
+    add("ipquality_service_url", "must be an absolute HTTP or HTTPS URL with a host and without a query or fragment");
   }
+  duration("ipquality_service_timeout", values.ipquality_service_timeout, (ns) => (
+    ns < SECOND || ns > 300n * SECOND ? "must be between 1s and 5m" : undefined
+  ));
   return errors;
 }

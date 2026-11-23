@@ -28,30 +28,6 @@
   gap: 8px;
 }
 
-.ext-settings-fields h4 {
-  margin-top: 16px;
-}
-
-.ext-settings-table-wrap {
-  width: 100%;
-  max-width: 100%;
-}
-
-.ext-settings-table.data-table {
-  min-width: 420px;
-  table-layout: fixed;
-}
-
-.ext-settings-table thead th:nth-child(2) {
-  width: 24%;
-}
-
-.ext-settings-table tbody th {
-  position: static;
-  background: transparent;
-  backdrop-filter: none;
-}
-
 .ext-settings-actions {
   justify-content: flex-end;
 }

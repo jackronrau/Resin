@@ -1,5 +1,3 @@
-import type { SourceName } from "../types";
-
 export const EXT_SETTINGS_ZH_TO_EN = {
   "扩展设置": "Extension settings",
   "管理连接导出、固定端口和 IP 质量检测的全局设置。": "Manage global settings for connection exports, pinned ports, and IP quality checks.",
@@ -18,14 +16,11 @@ export const EXT_SETTINGS_ZH_TO_EN = {
   "客户端白名单": "Client allowlist",
   "每行填写一个 IP 地址或 CIDR 网段。留空则不限制来源 IP。": "Enter one IP address or CIDR block per line. Leave blank to allow any source IP.",
   "IP 质量检测": "IP quality",
+  "检测服务 URL": "Check service URL",
+  "检测服务超时": "Check service timeout",
+  "可填 1s 至 5m。": "Enter 1s to 5m.",
   "并发工作数": "Workers",
   "对账间隔": "Reconcile interval",
-  "数据源": "Data sources",
-  "来源": "Source",
-  "启用": "Enabled",
-  "最小间隔": "Minimum interval",
-  "启用 {{source}}": "Enable {{source}}",
-  "{{source}} 的最小间隔": "{{source}} minimum interval",
   "重置": "Reset",
   "保存": "Save",
   "正在保存…": "Saving…",
@@ -39,30 +34,12 @@ export const EXT_SETTINGS_ZH_TO_EN = {
   "必须是 CIDR 网段或 IP 地址。": "Enter a CIDR block or IP address.",
   "必须在 1 到 64 之间。": "Enter a value between 1 and 64.",
   "必须大于 0s。": "Enter a duration greater than 0s.",
-  "必须在 0s 到 1h 之间。": "Enter a duration between 0s and 1h.",
-  "必须至少为 10s。": "Enter a duration of at least 10s.",
-  "未知数据源。": "Unknown source.",
+  "必须是包含主机且不含查询参数或片段的 HTTP 或 HTTPS 绝对 URL。": "Enter an absolute HTTP or HTTPS URL with a host and no query or fragment.",
+  "必须在 1s 到 5m 之间。": "Enter a duration between 1s and 5m.",
   "请输入有效的时长，例如 1.5s 或 1h30m。": "Enter a valid duration such as 1.5s or 1h30m.",
-  "Proxycheck": "Proxycheck",
-  "Scamalytics": "Scamalytics",
-  "StopForumSpam": "StopForumSpam",
-  "DNSBL": "DNSBL",
-  "IP-API": "IP-API",
-  "IP2Location": "IP2Location",
-  "RDAP": "RDAP",
 } as const;
 
 type SettingsKey = keyof typeof EXT_SETTINGS_ZH_TO_EN;
-
-export const SOURCE_LABELS = {
-  proxycheck: "Proxycheck",
-  scamalytics: "Scamalytics",
-  stopforumspam: "StopForumSpam",
-  dnsbl: "DNSBL",
-  ip_api: "IP-API",
-  ip2location: "IP2Location",
-  rdap: "RDAP",
-} satisfies Record<SourceName, SettingsKey>;
 
 const ERROR_LABELS = new Map<string, SettingsKey>([
   ["must be a bare hostname or IP literal", "必须是不带端口的主机名或 IP 地址。"],
@@ -72,9 +49,8 @@ const ERROR_LABELS = new Map<string, SettingsKey>([
   ["must be a CIDR prefix or IP address", "必须是 CIDR 网段或 IP 地址。"],
   ["must be between 1 and 64", "必须在 1 到 64 之间。"],
   ["must be greater than 0s", "必须大于 0s。"],
-  ["must be between 0s and 1h", "必须在 0s 到 1h 之间。"],
-  ["must be at least 10s", "必须至少为 10s。"],
-  ["unknown source", "未知数据源。"],
+  ["must be an absolute HTTP or HTTPS URL with a host and without a query or fragment", "必须是包含主机且不含查询参数或片段的 HTTP 或 HTTPS 绝对 URL。"],
+  ["must be between 1s and 5m", "必须在 1s 到 5m 之间。"],
   ["invalid duration", "请输入有效的时长，例如 1.5s 或 1h30m。"],
 ]);
 
