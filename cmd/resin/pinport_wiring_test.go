@@ -19,8 +19,10 @@ import (
 	"github.com/Resinat/Resin/internal/config"
 	"github.com/Resinat/Resin/internal/ext/extconfig"
 	"github.com/Resinat/Resin/internal/ext/extruntime"
-	"github.com/Resinat/Resin/internal/ext/extstate"
+	"github.com/Resinat/Resin/internal/ext/ipquality/wiring"
+	"github.com/Resinat/Resin/internal/ext/ipquality/wiring/testsupport"
 	"github.com/Resinat/Resin/internal/ext/pinport"
+	"github.com/Resinat/Resin/internal/geoip"
 	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/netutil"
 	"github.com/Resinat/Resin/internal/node"
@@ -118,7 +120,7 @@ func TestResinAppPinportStartupFailureReleasesListener(t *testing.T) {
 	envCfg.ResinPort = apiPort
 	engine := bootstrapExtTestPersistence(t, envCfg)
 	writeExtTestGeoIPFixture(t, envCfg.CacheDir)
-	app, err := newResinApp(envCfg, engine)
+	app, err := newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{}, geoip.MMDBOpen)
 	if app != nil {
 		t.Cleanup(func() { app.shutdown(context.Background()) })
 	}
@@ -220,29 +222,18 @@ func newPinportTestFixture(t *testing.T) (*config.EnvConfig, string, [3]pinportT
 		t.Cleanup(fakeProxy.Close)
 		urls[i] = fakeProxy.URL
 	}
+	serviceURL := testsupport.FakeCheckService(t)
 	if !t.Run("seed offline persistence", func(t *testing.T) {
 		engine := bootstrapExtTestPersistence(t, envCfg)
-		db, err := extstate.Open(envCfg.StateDir)
-		if err != nil {
-			t.Fatalf("open extension state: %v", err)
-		}
-		t.Cleanup(func() {
-			if err := db.Close(); err != nil {
-				t.Errorf("close extension state: %v", err)
-			}
-		})
+		db := openExtTestState(t, envCfg.StateDir)
 		manager, err := extconfig.NewManager(db)
 		if err != nil {
 			t.Fatalf("load extension config: %v", err)
 		}
-		sources := make(map[string]map[string]bool)
-		for name := range manager.Snapshot().IPQualitySources {
-			sources[name] = map[string]bool{"enabled": false}
-		}
 		patch, err := json.Marshal(map[string]any{
-			"ipquality_sources":  sources,
-			"pinport_port_start": 4000,
-			"pinport_port_end":   4999,
+			"ipquality_service_url": serviceURL,
+			"pinport_port_start":    4000,
+			"pinport_port_end":      4999,
 		})
 		if err != nil {
 			t.Fatal(err)

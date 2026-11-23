@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Resinat/Resin/internal/api"
 	"github.com/Resinat/Resin/internal/config"
@@ -53,8 +54,10 @@ func TestExtConfigPatchValid(t *testing.T) {
 	want := extconfig.Default()
 	want.PublicHost = "proxy.example"
 	want.IPQualityWorkers = 6
+	want.IPQualityServiceURL = "http://example.test/checks"
+	want.IPQualityServiceTimeout = config.Duration(2 * time.Minute)
 
-	rec := request(srv, http.MethodPatch, configPath, "tok", `{"public_host":"proxy.example","ipquality_workers":6}`)
+	rec := request(srv, http.MethodPatch, configPath, "tok", `{"public_host":"proxy.example","ipquality_workers":6,"ipquality_service_url":"http://example.test/checks/","ipquality_service_timeout":"2m"}`)
 	requireConfigResponse(t, rec, want)
 	rec = request(srv, http.MethodGet, configPath, "tok", "")
 	requireConfigResponse(t, rec, want)
@@ -74,7 +77,9 @@ func TestExtConfigPatchInvalid(t *testing.T) {
 		{name: "reversed port range", body: `{"pinport_port_start":21000}`, message: "pinport_port_end"},
 		{name: "bad CIDR", body: `{"pinport_client_allowlist":["192.0.2.1/33"]}`, message: "pinport_client_allowlist[0]"},
 		{name: "zero workers", body: `{"ipquality_workers":0}`, message: "ipquality_workers"},
-		{name: "unknown source", body: `{"ipquality_sources":{"other":{"enabled":true}}}`, message: "ipquality_sources.other"},
+		{name: "legacy source settings", body: `{"ipquality_sources":{}}`, message: "ipquality_sources: unknown field"},
+		{name: "service URL query", body: `{"ipquality_service_url":"http://example.test/?q=1"}`, message: "ipquality_service_url"},
+		{name: "service timeout too short", body: `{"ipquality_service_timeout":"999ms"}`, message: "ipquality_service_timeout"},
 		{name: "scheme in public host", body: `{"public_host":"https://proxy.example"}`, message: "public_host"},
 		{name: "short probe interval", body: `{"pinport_egress_probe_interval":"1s"}`, message: "pinport_egress_probe_interval"},
 		{name: "unknown field", body: `{"ipquality_workers":6,"unknown_field":true}`, message: "unknown_field"},

@@ -14,7 +14,7 @@ import (
 
 func TestCtlIntegrationPinnedPorts(t *testing.T) {
 	envCfg, _, nodes := newPinportTestFixture(t)
-	// Preload quality for both fixture egress IPs so startup skips egress traces.
+	// Preserve the fixture scores in the pinned-port recommendation output.
 	seedPinportAPIQuality(t, envCfg.StateDir, nodes[0].ip.String(), 87)
 	seedPinportAPIQuality(t, envCfg.StateDir, nodes[2].ip.String(), 87)
 

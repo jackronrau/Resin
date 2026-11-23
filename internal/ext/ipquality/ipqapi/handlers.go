@@ -12,6 +12,7 @@ import (
 	"github.com/Resinat/Resin/internal/api"
 	"github.com/Resinat/Resin/internal/ext/extapi"
 	"github.com/Resinat/Resin/internal/ext/ipquality"
+	"github.com/Resinat/Resin/internal/ext/ipquality/checkservice"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
 )
 
@@ -53,8 +54,9 @@ type summary struct {
 
 type detail struct {
 	summary
-	RiskScores []store.RiskScore          `json:"risk_scores"`
-	Raw        map[string]json.RawMessage `json:"raw"`
+	Sources      []checkservice.SourceStatus `json:"sources"`
+	CheckSummary *checkservice.ResultSummary `json:"check_summary"`
+	Raw          json.RawMessage             `json:"raw"`
 }
 
 func summarize(record store.Record) summary {
@@ -116,7 +118,8 @@ func (h handlers) detail(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w)
 	default:
 		api.WriteJSON(w, http.StatusOK, detail{
-			summary: summarize(*record), RiskScores: record.RiskScores, Raw: record.Raw,
+			summary: summarize(*record), Sources: record.RiskScores.Sources,
+			CheckSummary: record.RiskScores.Summary, Raw: record.Raw,
 		})
 	}
 }

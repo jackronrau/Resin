@@ -44,10 +44,8 @@ func TestResinAppServesPinnedPortAPI(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatalf("release reserved loopback port: %v", err)
 	}
-	app, err := newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{
-		GeoIPOpen: func(string) (geoip.GeoReader, error) {
-			return pinportAPIGeoReader{nodes[0].ip, nodes[2].ip}, nil
-		},
+	app, err := newResinAppWithIPQualityOptions(envCfg, engine, wiring.Options{}, func(string) (geoip.GeoReader, error) {
+		return pinportAPIGeoReader{nodes[0].ip, nodes[2].ip}, nil
 	})
 	if err != nil {
 		t.Fatalf("newResinAppWithIPQualityOptions: %v", err)

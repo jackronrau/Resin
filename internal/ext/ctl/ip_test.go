@@ -58,8 +58,10 @@ func TestCtlIPShow(t *testing.T) {
   "ip":"192.0.2.1","status":"ok","score":70,"usage":"residential","usage_disputed":true,
   "is_native":true,"country":"us","asn":64502,"as_org":null,"blacklist_hits":0,"source_count":3,
   "checked_at_ns":10,"updated_at_ns":11,
-  "risk_scores":[{"source":"proxycheck","value":10.5},{"source":"dnsbl","value":0}],
-  "raw":{"proxycheck":{"risk":10.5},"scamalytics":"raw response"}
+  "sources":[{"source":"ippure","ok":true,"status":200,"ms":23,"error":null},
+             {"source":"ipsuper","ok":false,"status":503,"ms":5,"error":"unavailable"}],
+  "check_summary":{"risk":30,"risk_level":"medium","risk_source":"ippure","trust":null,"verdict":"residential"},
+  "raw":{"ok":true}
 }
 `
 	checkIPOutput(t, recordedRequest{method: http.MethodGet, path: ipTestPath + "/" + ipTestAddress},
@@ -67,7 +69,8 @@ func TestCtlIPShow(t *testing.T) {
 			"field value", "ip 192.0.2.1", "status ok", "score 70", "usage residential",
 			"is_native true", "country us", "asn 64502", "as_org -", "blacklist_hits 0",
 			"source_count 3", "checked_at_ns 10", "usage_disputed true", "updated_at_ns 11",
-			"risk_scores", "source value", "proxycheck 10.5", "dnsbl 0",
+			"check_summary", "risk 30", "risk_level medium", "risk_source ippure", "trust -", "verdict residential",
+			"sources", "source ok status ms error", "ippure true 200 23 -", "ipsuper false 503 5 unavailable",
 		}, "show", ipTestAddress)
 }
 
@@ -94,15 +97,16 @@ func TestCtlIPStats(t *testing.T) {
 	const body = `{
   "queue": {"high":1,"healthy":2,"other":3}, "queue_length": 6, "in_flight": 4, "completed": 9007199254740993,
   "status_counts": {"pending":2,"ok":10,"insufficient_sources":3,"failed":1},
-  "sources": {"proxycheck":{"enabled":true,"consecutive_failures":0},
-              "dnsbl":{"enabled":false,"consecutive_failures":4}}
+  "service": {"url":"https://check.example","healthy":true,"last_health_at_ns":12,"last_health_error":null,
+              "consecutive_failures":4,"last_check_at_ns":15,"last_check_error":"unavailable"}
 }`
 	checkIPOutput(t, recordedRequest{method: http.MethodGet, path: ipTestPath + "/stats"},
 		body, []string{
 			"field value", "queue.high 1", "queue.healthy 2", "queue.other 3", "queue_length 6",
 			"in_flight 4", "completed 9007199254740993", "status_counts", "status count",
 			"failed 1", "insufficient_sources 3", "ok 10", "pending 2",
-			"source enabled consecutive_failures", "dnsbl false 4", "proxycheck true 0",
+			"service", "url https://check.example", "healthy normal", "last_health_at_ns 12", "last_health_error -",
+			"consecutive_failures 4", "last_check_at_ns 15", "last_check_error unavailable",
 		}, "stats")
 }
 

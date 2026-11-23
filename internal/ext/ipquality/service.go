@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/netip"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/Resinat/Resin/internal/ext/ipquality/source"
+	"github.com/Resinat/Resin/internal/ext/ipquality/checkservice"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/node"
 )
@@ -43,6 +44,7 @@ type NodeView interface {
 type RecordStore interface {
 	Has(ip string) (bool, error)
 	MissingIPs(ips []string) ([]string, error)
+	RetryIPs() ([]string, error)
 	Get(ip string) (*store.Record, error)
 	Upsert(store.Record) error
 	Stats() (map[string]int, error)
@@ -71,31 +73,31 @@ type wallTicker struct{ *time.Ticker }
 
 func (t wallTicker) C() <-chan time.Time { return t.Ticker.C }
 
-// Options contains the service's dependencies and its initial worker count.
-// Store, Nodes and FetcherFactory are required. Clock defaults to wall time.
+// Options contains the service dependencies and initial settings.
+// Store and Nodes are required. Clock defaults to wall time.
 type Options struct {
-	Store              RecordStore
-	Nodes              NodeView
-	FetcherFactory     FetcherFactory
-	TriggerEgressProbe func(node.Hash)
-	GeoCountry         func(netip.Addr) string
-	PinnedIPChecker    func(netip.Addr) bool
-	Clock              Clock
-	Sources            []source.Source
-	Workers            int
+	Store           RecordStore
+	Nodes           NodeView
+	PinnedIPChecker func(netip.Addr) bool
+	Clock           Clock
+	Workers         int
+	ServiceURL      string
+	ServiceTimeout  time.Duration
+	HTTPClient      *http.Client
 }
 
 // Service schedules IP quality checks and owns their workers.
 type Service struct {
-	opts    Options
-	sources []*sourceState
+	opts Options
 
-	mu        sync.Mutex
-	ready     *sync.Cond
-	queue     workQueue
-	workers   int
-	completed uint64
-	run       *serviceRun
+	mu           sync.Mutex
+	ready        *sync.Cond
+	queue        workQueue
+	workers      int
+	completed    uint64
+	run          *serviceRun
+	client       *checkservice.Client
+	serviceStats ServiceStats
 }
 
 type serviceRun struct {
@@ -120,14 +122,12 @@ func New(opts Options) *Service {
 		queue:   workQueue{jobs: make(map[netip.Addr]*job)},
 	}
 	s.ready = sync.NewCond(&s.mu)
-	for _, provider := range opts.Sources {
-		s.sources = append(s.sources, &sourceState{Source: provider, enabled: true})
-	}
+	s.configureClient(opts.ServiceURL, opts.ServiceTimeout)
 	return s
 }
 
 // Start launches the workers and periodic reconciliation. StartupScan can be
-// called separately to seed all known, unmeasured IPv4 egress IPs.
+// called separately to seed missing and retryable IPv4 egress IPs.
 func (s *Service) Start(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -157,6 +157,7 @@ func (s *Service) Stop() {
 }
 
 func (s *Service) reconcileLoop(run *serviceRun, ticker Ticker) {
+	s.probeHealth(run.ctx)
 	for run.ctx.Err() == nil {
 		select {
 		case <-run.ctx.Done():
@@ -164,6 +165,7 @@ func (s *Service) reconcileLoop(run *serviceRun, ticker Ticker) {
 			if err := s.Reconcile(); err != nil {
 				log.Printf("[ipquality] reconcile: %v", err)
 			}
+			s.probeHealth(run.ctx)
 		}
 	}
 	ticker.Stop()
@@ -238,15 +240,13 @@ func (s *Service) OnEgressIPChanged(_ node.Hash, newIP netip.Addr) error {
 	return err
 }
 
-// StartupScan schedules every current IPv4 egress IP without a stored row.
-func (s *Service) StartupScan() error { return s.scanMissing(false) }
+// StartupScan schedules missing topology IPs and stored pending or failed IPs.
+func (s *Service) StartupScan() error { return s.scan() }
 
-// Reconcile schedules current, unmeasured IPv4 egress IPs with an eligible
-// node. An IP whose check found no usable node remains unmeasured in the view
-// until it can be checked after recovery.
-func (s *Service) Reconcile() error { return s.scanMissing(true) }
+// Reconcile refreshes the queue from topology and storage.
+func (s *Service) Reconcile() error { return s.scan() }
 
-func (s *Service) scanMissing(onlyHealthy bool) error {
+func (s *Service) scan() error {
 	var ips []string
 	seen := make(map[netip.Addr]struct{})
 	s.opts.Nodes.RangeEgressIPs(func(ip netip.Addr) bool {
@@ -257,42 +257,45 @@ func (s *Service) scanMissing(onlyHealthy bool) error {
 		}
 		return true
 	})
+
+	// Hold the queue lock across the queries so a worker cannot commit a
+	// result and release its queue entry between selection and enqueue.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	missing, err := s.opts.Store.MissingIPs(ips)
 	if err != nil {
 		return err
 	}
-
-	priorities := make(map[string]priority, len(missing))
-	candidates := missing[:0]
-	for _, address := range missing {
-		ip := netip.MustParseAddr(address)
-		healthy := s.hasHealthyNode(ip)
-		if healthy || !onlyHealthy {
-			priorities[address] = s.priorityFor(ip, healthy)
-			candidates = append(candidates, address)
-		}
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// A worker may have committed a result and released its queue entry
-	// since the first read. Recheck under the same lock as queue completion.
-	missing, err = s.opts.Store.MissingIPs(candidates)
+	retry, err := s.opts.Store.RetryIPs()
 	if err != nil {
 		return err
 	}
-	for _, address := range missing {
-		ip := netip.MustParseAddr(address)
-		if onlyHealthy && s.queue.jobs[ip] != nil {
-			continue
+	for _, address := range append(missing, retry...) {
+		ip, err := netip.ParseAddr(address)
+		if err == nil && ip.Is4() {
+			s.queue.enqueue(ip, s.priorityFor(ip, s.hasHealthyNode(ip)))
 		}
-		s.queue.enqueue(ip, priorities[address])
 	}
 	s.ready.Broadcast()
 	return nil
+}
+
+func (s *Service) probeHealth(ctx context.Context) {
+	s.mu.Lock()
+	client := s.client
+	s.mu.Unlock()
+
+	_, err := client.Health(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == client {
+		s.serviceStats.Healthy = new(err == nil)
+		s.serviceStats.LastHealthAtNS = s.opts.Clock.Now().UnixNano()
+		s.serviceStats.LastHealthError = errorMessage(err)
+	}
 }
 
 // Recheck gives a known egress IP top priority regardless of any stored row.
@@ -329,14 +332,25 @@ type QueueStats struct {
 	Other   int `json:"other"`
 }
 
-// Stats combines current scheduler activity with stored statuses and source
-// availability. Completed counts successful writes since construction.
+// Stats combines current scheduler activity with stored statuses and check service
+// health. Completed counts successful writes since construction.
 type Stats struct {
-	Queue        QueueStats             `json:"queue"`
-	InFlight     int                    `json:"in_flight"`
-	Completed    uint64                 `json:"completed"`
-	StatusCounts map[string]int         `json:"status_counts"`
-	Sources      map[string]SourceStats `json:"sources"`
+	Queue        QueueStats     `json:"queue"`
+	InFlight     int            `json:"in_flight"`
+	Completed    uint64         `json:"completed"`
+	StatusCounts map[string]int `json:"status_counts"`
+	Service      ServiceStats   `json:"service"`
+}
+
+// ServiceStats reports the configured endpoint, latest health and check results.
+type ServiceStats struct {
+	URL                 string  `json:"url"`
+	Healthy             *bool   `json:"healthy"`
+	LastHealthAtNS      int64   `json:"last_health_at_ns"`
+	LastHealthError     *string `json:"last_health_error"`
+	ConsecutiveFailures int     `json:"consecutive_failures"`
+	LastCheckAtNS       int64   `json:"last_check_at_ns"`
+	LastCheckError      *string `json:"last_check_error"`
 }
 
 // Stats returns the current service statistics.
@@ -350,10 +364,7 @@ func (s *Service) Stats() (Stats, error) {
 		},
 		InFlight:  s.queue.inFlight,
 		Completed: s.completed,
-		Sources:   make(map[string]SourceStats, len(s.sources)),
-	}
-	for _, provider := range s.sources {
-		stats.Sources[provider.Name()] = provider.stats()
+		Service:   s.serviceStats,
 	}
 	s.mu.Unlock()
 

@@ -16,7 +16,7 @@ import (
 	"github.com/Resinat/Resin/internal/config"
 	"github.com/Resinat/Resin/internal/ext/extapi"
 	"github.com/Resinat/Resin/internal/ext/ipquality"
-	"github.com/Resinat/Resin/internal/ext/ipquality/source"
+	"github.com/Resinat/Resin/internal/ext/ipquality/checkservice"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/service"
 	"github.com/Resinat/Resin/internal/state"
@@ -145,6 +145,22 @@ func TestIPQualityStatsRoute(t *testing.T) {
 	mux := http.NewServeMux()
 	registry.Install(mux)
 	rec := request(mux, http.MethodGet, route+"/stats", "")
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &fields); err != nil {
+		t.Fatal(err)
+	}
+	var serviceFields map[string]json.RawMessage
+	if err := json.Unmarshal(fields["service"], &serviceFields); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"url", "healthy", "last_health_at_ns", "last_health_error", "consecutive_failures", "last_check_at_ns", "last_check_error"} {
+		if _, ok := serviceFields[key]; !ok {
+			t.Errorf("missing service field %q in %s", key, fields["service"])
+		}
+	}
+	if len(serviceFields) != 7 || fields["sources"] != nil {
+		t.Fatalf("unexpected stats fields: %s", rec.Body)
+	}
 	got := decode[struct {
 		ipquality.Stats
 		QueueLength int `json:"queue_length"`
@@ -154,7 +170,7 @@ func TestIPQualityStatsRoute(t *testing.T) {
 	}
 	want := ipquality.Stats{
 		Queue: ipquality.QueueStats{High: 1}, StatusCounts: wantCounts,
-		Sources: map[string]ipquality.SourceStats{"proxycheck": {Enabled: true}},
+		Service: ipquality.ServiceStats{URL: "http://example.test"},
 	}
 	if !reflect.DeepEqual(got.Stats, want) || got.QueueLength != 1 {
 		t.Fatalf("stats = %+v, want %+v and queue_length = 1", got, want)
@@ -168,8 +184,11 @@ func TestIPQualityDetail(t *testing.T) {
 	const expected = `{
 		"ip":"192.0.2.1", "status":"ok", "score":70, "usage":"residential", "usage_disputed":true,
 		"is_native":true, "country":"us", "asn":64502, "as_org":"Example ISP", "blacklist_hits":0,
-		"source_count":3, "risk_scores":[{"source":"proxycheck", "value":10}, {"source":"dnsbl", "value":0},
-		{"source":"scamalytics", "value":50}], "raw":{"proxycheck":{"risk":10}, "scamalytics":"sample"},
+		"source_count":3,
+		"sources":[{"source":"ippure","ok":true,"status":200,"ms":17,"via":"direct","error":""},
+		           {"source":"ipsuper","ok":false,"status":503,"ms":10,"via":"","error":"unavailable"}],
+		"check_summary":{"risk":30,"risk_level":null,"risk_source":"ippure","trust":null,"verdict":null},
+		"raw":{"ok":true},
 		"checked_at_ns":10, "updated_at_ns":11
 	}`
 	var want map[string]any
@@ -184,7 +203,8 @@ func TestIPQualityDetail(t *testing.T) {
 	if len(page.Items) != 1 {
 		t.Fatalf("list returned %d items, want 1", len(page.Items))
 	}
-	delete(want, "risk_scores")
+	delete(want, "sources")
+	delete(want, "check_summary")
 	delete(want, "raw")
 	if !reflect.DeepEqual(page.Items[0], want) {
 		t.Fatalf("list summary = %v, want %v", page.Items[0], want)
@@ -279,9 +299,15 @@ func testRegistry(t *testing.T, pinned func(netip.Addr) bool) (*extapi.Registry,
 		{
 			IP: ip1, Status: store.StatusOK, Score: new(70), Usage: new("residential"), UsageDisputed: true,
 			IsNative: new(true), Country: new("us"), ASN: new(64502), ASOrg: new("Example ISP"), BlacklistHits: new(0),
-			SourceCount: 3, RiskScores: []store.RiskScore{{Source: "proxycheck", Value: 10},
-				{Source: "dnsbl", Value: 0}, {Source: "scamalytics", Value: 50}},
-			Raw:         map[string]json.RawMessage{"proxycheck": json.RawMessage(`{"risk":10}`), "scamalytics": json.RawMessage(`"sample"`)},
+			SourceCount: 3,
+			RiskScores: store.RiskScores{
+				Sources: []checkservice.SourceStatus{
+					{Source: "ippure", OK: true, Status: 200, MS: 17, Via: "direct"},
+					{Source: "ipsuper", Status: 503, MS: 10, Error: "unavailable"},
+				},
+				Summary: &checkservice.ResultSummary{Risk: new(30.0), RiskSource: new("ippure")},
+			},
+			Raw:         json.RawMessage(`{"ok":true}`),
 			CheckedAtNS: 10, UpdatedAtNS: 11,
 		},
 		{IP: ip2, Status: store.StatusOK, Score: new(40), Usage: new("hosting"), IsNative: new(false), Country: new("ca"), ASN: new(64503), CheckedAtNS: 40},
@@ -299,7 +325,7 @@ func testRegistry(t *testing.T, pinned func(netip.Addr) bool) (*extapi.Registry,
 		netip.MustParseAddr(ip1): {{Healthy: true, Enabled: true}},
 		netip.MustParseAddr(ip8): {{}},
 	}
-	quality := ipquality.New(ipquality.Options{Store: records, Nodes: nodes, Sources: []source.Source{source.NewProxycheck()}})
+	quality := ipquality.New(ipquality.Options{Store: records, Nodes: nodes, ServiceURL: "http://example.test"})
 	registry := &extapi.Registry{}
 	Register(registry, records, quality, pinned)
 	return registry, quality

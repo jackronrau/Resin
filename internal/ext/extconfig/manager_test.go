@@ -24,15 +24,15 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-func TestManagerPersistRoundTrip(t *testing.T) {
+func TestManagerPersistRoundTripRemovesUnknownKeys(t *testing.T) {
 	db := openTestDB(t)
 	execTestSQL(t, db, `INSERT INTO ext_config VALUES
 		('ipquality_sources', '{"rdap":{"enabled":false},"scamalytics":{"min_interval":"0s"}}', 1),
 		('pinport_client_allowlist', '["192.0.2.19/24"]', 1),
-		('future_key', 'not JSON', 1)`)
+		('future_key', 'not JSON', 1),
+		('obsolete', '17', 1)`)
 	m := newTestManager(t, db)
 	before := Default()
-	before.IPQualitySources[SourceRDAP] = SourceConfig{MinInterval: config.Duration(time.Second)}
 	before.PinportClientAllowlist = []string{"192.0.2.0/24"}
 	requireConfig(t, m.Snapshot(), before)
 
@@ -45,7 +45,8 @@ func TestManagerPersistRoundTrip(t *testing.T) {
 		"pinport_client_allowlist": ["2001:db8::1"],
 		"ipquality_workers": 12,
 		"ipquality_reconcile_interval": "2m",
-		"ipquality_sources": {"rdap":{"min_interval":"20s"}}
+		"ipquality_service_url": "https://check.example///",
+		"ipquality_service_timeout": "20s"
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +59,8 @@ func TestManagerPersistRoundTrip(t *testing.T) {
 	want.PinportClientAllowlist = []string{"2001:db8::1/128"}
 	want.IPQualityWorkers = 12
 	want.IPQualityReconcileInterval = config.Duration(2 * time.Minute)
-	want.IPQualitySources[SourceRDAP] = SourceConfig{MinInterval: config.Duration(20 * time.Second)}
+	want.IPQualityServiceURL = "https://check.example"
+	want.IPQualityServiceTimeout = config.Duration(20 * time.Second)
 	requireConfig(t, got, want)
 	requireConfig(t, newTestManager(t, db).Snapshot(), want)
 
@@ -71,7 +73,7 @@ func TestManagerPersistRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := readConfigRows(t, db)
-	if len(rows) != len(fields)+1 || rows["future_key"] != (configRow{"not JSON", 1}) {
+	if len(rows) != len(fields) {
 		t.Fatalf("unexpected configuration rows: %v", rows)
 	}
 	stamp := rows["public_host"].updatedAt
@@ -180,15 +182,11 @@ func TestSnapshotIsolation(t *testing.T) {
 	wantNew := wantOld.Clone()
 	wantNew.IPQualityWorkers = 7
 	wantNew.PinportClientAllowlist = []string{"2001:db8::1/128"}
-	wantNew.IPQualitySources[SourceRDAP] = SourceConfig{MinInterval: config.Duration(time.Second)}
+	wantNew.IPQualityServiceTimeout = config.Duration(time.Second)
 
 	mutate := func(cfg *Config) {
 		cfg.PinportClientAllowlist[0] = "changed"
-		delete(cfg.IPQualitySources, SourceDNSBL)
-		source := cfg.IPQualitySources[SourceRDAP]
-		source.Enabled = !source.Enabled
-		source.MinInterval++
-		cfg.IPQualitySources[SourceRDAP] = source
+		cfg.IPQualityServiceTimeout++
 	}
 	mutate(m.Snapshot())
 	requireConfig(t, m.Snapshot(), wantOld)
@@ -211,7 +209,7 @@ func TestSnapshotIsolation(t *testing.T) {
 	result, err := m.Patch([]byte(`{
 		"pinport_client_allowlist":["2001:db8::1"],
 		"ipquality_workers":7,
-		"ipquality_sources":{"rdap":{"enabled":false}}
+		"ipquality_service_timeout":"1s"
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -248,16 +246,15 @@ func TestConcurrentSnapshotPatch(t *testing.T) {
 		patch := fmt.Sprintf(`{
 			"public_host":%q,"pinport_port_start":%d,"pinport_port_end":%d,
 			"pinport_client_allowlist":[%q],"ipquality_workers":%d,
-			"ipquality_sources":{"rdap":{"enabled":%t,"min_interval":"%ds"}}
-		}`, host, start, start+99, addr, i+10, i%2 == 0, i+2)
+			"ipquality_service_url":%q,"ipquality_service_timeout":"%ds"
+		}`, host, start, start+99, addr, i+10, "https://"+host, i+2)
 		want := Default()
 		want.PublicHost = host
 		want.PinportPortStart, want.PinportPortEnd = start, start+99
 		want.PinportClientAllowlist = []string{addr + "/32"}
 		want.IPQualityWorkers = i + 10
-		want.IPQualitySources[SourceRDAP] = SourceConfig{
-			Enabled: i%2 == 0, MinInterval: config.Duration(time.Duration(i+2) * time.Second),
-		}
+		want.IPQualityServiceURL = "https://" + host
+		want.IPQualityServiceTimeout = config.Duration(time.Duration(i+2) * time.Second)
 		updates[i] = update{raw: []byte(patch), want: want}
 		allowed[host] = want
 	}

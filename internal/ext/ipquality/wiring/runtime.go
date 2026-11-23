@@ -3,10 +3,11 @@ package wiring
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
-	"maps"
+	"net/http"
 	"net/netip"
 	"sync"
 	"time"
@@ -17,26 +18,15 @@ import (
 	"github.com/Resinat/Resin/internal/ext/ipquality"
 	"github.com/Resinat/Resin/internal/ext/ipquality/ipqapi"
 	"github.com/Resinat/Resin/internal/ext/ipquality/nodelist"
-	"github.com/Resinat/Resin/internal/ext/ipquality/source"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
-	"github.com/Resinat/Resin/internal/geoip"
+	pinportstore "github.com/Resinat/Resin/internal/ext/pinport/store"
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/topology"
 )
 
 // Options overrides production dependencies for integration tests.
 type Options struct {
-	FetcherFactory ipquality.FetcherFactory
-	Sources        []source.Source // nil selects the production sources
-	GeoIPOpen      geoip.OpenFunc
-}
-
-// GeoIPOpener returns the opener for Resin's shared GeoIP service.
-func (o Options) GeoIPOpener() geoip.OpenFunc {
-	if o.GeoIPOpen != nil {
-		return o.GeoIPOpen
-	}
-	return geoip.MMDBOpen
+	HTTPClient *http.Client
 }
 
 // Runtime owns the extension lifecycle and its shared state.db handle.
@@ -55,7 +45,7 @@ type Runtime struct {
 
 // New migrates the shared extension database and installs the API and topology
 // hooks. Call it before building the API server or starting topology workers.
-func New(stateDir string, pool *topology.GlobalNodePool, triggerProbe func(node.Hash), geoCountry func(netip.Addr) string, opts Options) (*Runtime, error) {
+func New(stateDir string, pool *topology.GlobalNodePool, opts Options) (*Runtime, error) {
 	ext, err := extruntime.Start(stateDir)
 	if err != nil {
 		return nil, err
@@ -65,32 +55,16 @@ func New(stateDir string, pool *topology.GlobalNodePool, triggerProbe func(node.
 		return nil, errors.Join(fmt.Errorf("migrate IP quality: %w", err), ext.Close())
 	}
 	records := store.New(db)
-	nodes := newNodeView(pool)
-	if opts.FetcherFactory == nil {
-		opts.FetcherFactory = nodes.fetcher
-	}
-	if opts.Sources == nil {
-		opts.Sources = []source.Source{
-			source.NewProxycheck(),
-			source.NewScamalytics(),
-			source.NewStopForumSpam(),
-			source.NewDNSBL(source.DNSBLOptions{}),
-			source.NewIPAPI(),
-			source.NewIP2Location(),
-			source.NewRDAP(),
-		}
-	}
+	isPinned := pinnedIPChecker(db)
+	cfg := ext.Config.Snapshot()
 	quality := ipquality.New(ipquality.Options{
-		Store:              records,
-		Nodes:              nodes,
-		FetcherFactory:     opts.FetcherFactory,
-		TriggerEgressProbe: triggerProbe,
-		GeoCountry:         geoCountry,
-		Clock:              reconcileClock{config: ext.Config},
-		Sources:            opts.Sources,
+		Store: records, Nodes: newNodeView(pool), PinnedIPChecker: isPinned,
+		Clock: reconcileClock{config: ext.Config}, Workers: cfg.IPQualityWorkers,
+		ServiceURL: cfg.IPQualityServiceURL, ServiceTimeout: cfg.IPQualityServiceTimeout.Std(),
+		HTTPClient: opts.HTTPClient,
 	})
 	r := &Runtime{ext: ext, service: quality}
-	ipqapi.Register(ext.Registry, records, quality, nil)
+	ipqapi.Register(ext.Registry, records, quality, isPinned)
 	r.restoreNodeList = api.SetNodeListExtension(nodelist.New(records))
 	pool.SetOnEgressIPChanged(r.onEgressIPChanged)
 	return r, nil
@@ -111,15 +85,17 @@ func (r *Runtime) Start() {
 	}
 	r.unsubscribe = r.ext.Config.Subscribe(r.onConfigChanged)
 	r.service.ApplyConfig(r.ext.Config.Snapshot())
-	r.service.Start(context.Background())
 	if err := r.service.StartupScan(); err != nil {
 		log.Printf("[ipquality] startup scan: %v", err)
 	}
+	r.service.Start(context.Background())
 	r.started = true
 }
 
 func (r *Runtime) onConfigChanged(old, next *extconfig.Config) {
-	if old.IPQualityWorkers == next.IPQualityWorkers && maps.Equal(old.IPQualitySources, next.IPQualitySources) {
+	if old.IPQualityWorkers == next.IPQualityWorkers &&
+		old.IPQualityServiceURL == next.IPQualityServiceURL &&
+		old.IPQualityServiceTimeout == next.IPQualityServiceTimeout {
 		return
 	}
 	r.mu.RLock()
@@ -158,6 +134,13 @@ func (r *Runtime) Close() error {
 		r.closeErr = r.ext.Close()
 	})
 	return r.closeErr
+}
+
+func pinnedIPChecker(db *sql.DB) func(netip.Addr) bool {
+	return func(ip netip.Addr) bool {
+		rows, err := pinportstore.ListByIP(context.Background(), db, ip.Unmap())
+		return err == nil && len(rows) > 0
+	}
 }
 
 type reconcileClock struct{ config *extconfig.Manager }

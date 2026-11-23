@@ -2,15 +2,18 @@ package wiring
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/Resinat/Resin/internal/ext/extconfig"
 	"github.com/Resinat/Resin/internal/ext/ipquality"
-	"github.com/Resinat/Resin/internal/ext/ipquality/source"
+	"github.com/Resinat/Resin/internal/ext/ipquality/wiring/testsupport"
+	pinportstore "github.com/Resinat/Resin/internal/ext/pinport/store"
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/subscription"
 	"github.com/Resinat/Resin/internal/testutil"
@@ -37,13 +40,7 @@ func TestNodeViewSelectsHealthyEnabledByEgressIP(t *testing.T) {
 	disabled.ManagedNodes().StoreNode(disabledNode.Hash, subscription.ManagedNode{})
 
 	view := newNodeView(pool)
-	var candidates []ipquality.Node
-	for _, candidate := range view.NodesForEgressIP(target) {
-		candidates = append(candidates, candidate)
-		if got := view.fetcher(candidate) != nil; got != (candidate.Hash == healthy.Hash) {
-			t.Errorf("fetcher available for node %v = %v", candidate.Hash, got)
-		}
-	}
+	candidates := view.NodesForEgressIP(target)
 	slices.SortFunc(candidates, func(a, b ipquality.Node) int { return int(a.Hash[0]) - int(b.Hash[0]) })
 	want := []ipquality.Node{
 		{Hash: healthy.Hash, Healthy: true, Enabled: true},
@@ -73,62 +70,50 @@ func TestNodeViewSelectsHealthyEnabledByEgressIP(t *testing.T) {
 
 func TestWiringHotReloadAppliesConfig(t *testing.T) {
 	pool := newTestPool(nil)
-	first := addTestNode(pool, 1, "enabled", netip.MustParseAddr("192.0.2.1"))
+	firstIP := netip.MustParseAddr("192.0.2.1")
+	addTestNode(pool, 1, "enabled", firstIP)
 	second := addTestNode(pool, 2, "enabled", netip.Addr{})
-	inFlight := make(chan node.Hash, 2)
-	rdap := source.NewRDAP()
-	rt := newTestRuntime(t, pool, Options{
-		Sources: []source.Source{rdap, source.NewScamalytics()},
-		FetcherFactory: func(candidate ipquality.Node) source.Fetcher {
-			return fetchFunc(func(ctx context.Context, _ string, _ http.Header) ([]byte, error) {
-				inFlight <- candidate.Hash
-				<-ctx.Done()
-				return nil, ctx.Err()
-			})
-		},
-	})
-	if _, err := rt.ext.Config.Patch([]byte(`{"ipquality_workers":1,"ipquality_sources":{"rdap":{"min_interval":"30s"}}}`)); err != nil {
+	firstCheck, secondCheck := make(chan string, 1), make(chan string, 1)
+	firstURL := blockingCheckService(t, firstCheck)
+	secondURL := blockingCheckService(t, secondCheck)
+	rt := newTestRuntime(t, pool, Options{})
+	if _, err := rt.ext.Config.Patch(fmt.Appendf(nil,
+		`{"ipquality_workers":1,"ipquality_service_url":%q}`, firstURL)); err != nil {
 		t.Fatal(err)
 	}
 	rt.Start()
-	if got := receive(t, inFlight); got != first.Hash {
-		t.Fatalf("startup scan checked %v, want %v", got, first.Hash)
+	if got := receive(t, firstCheck); got != firstIP.String() {
+		t.Fatalf("startup request for %s, want %s", got, firstIP)
 	}
 	nextIP := netip.MustParseAddr("192.0.2.2")
 	pool.UpdateNodeEgressIP(second.Hash, &nextIP, nil)
 	before, err := rt.service.Stats()
-	if err != nil {
+	if err != nil || before.InFlight != 1 || before.Queue.Healthy+before.Queue.Other != 1 || before.Service.URL != firstURL {
+		t.Fatalf("stats after topology hook = %+v, error = %v", before, err)
+	}
+	if _, err := rt.ext.Config.Patch(fmt.Appendf(nil,
+		`{"ipquality_workers":2,"ipquality_service_url":%q,"ipquality_service_timeout":"1s"}`, secondURL)); err != nil {
 		t.Fatal(err)
 	}
-	if before.InFlight != 1 || before.Queue.Healthy != 1 || !before.Sources[extconfig.SourceScamalytics].Enabled {
-		t.Fatalf("stats after topology hook = %+v, want one active and one queued job and Scamalytics enabled", before)
+	if got := receive(t, secondCheck); got != nextIP.String() {
+		t.Fatalf("new endpoint received %s, want %s", got, nextIP)
 	}
-	if err := waitForToken(rdap.Limiter()); err != nil {
-		t.Fatal(err)
-	}
-	if err := waitForToken(rdap.Limiter()); err == nil {
-		t.Fatal("initial RDAP rate allowed a second immediate request")
-	}
-
-	if _, err := rt.ext.Config.Patch([]byte(`{
-		"ipquality_workers": 2,
-		"ipquality_sources": {"scamalytics":{"enabled":false},"rdap":{"min_interval":"0s"}}
-	}`)); err != nil {
-		t.Fatal(err)
-	}
-	if got := receive(t, inFlight); got != second.Hash {
-		t.Fatalf("additional worker checked %v, want %v", got, second.Hash)
-	}
-	after, err := rt.service.Stats()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.InFlight != 2 || after.Sources[extconfig.SourceScamalytics].Enabled {
-		t.Fatalf("stats after PATCH = %+v, want two active jobs and Scamalytics disabled", after)
-	}
-	for range 2 {
-		if err := waitForToken(rdap.Limiter()); err != nil {
-			t.Fatalf("updated RDAP rate rejected an immediate request: %v", err)
+	deadline := time.After(5 * time.Second)
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		after, err := rt.service.Stats()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.Service.URL == secondURL && after.InFlight == 1 && after.Completed == 1 &&
+			after.Service.ConsecutiveFailures == 1 && after.Service.LastCheckError != nil {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("expected second request to time out with updated timeout: %+v", after)
+		case <-ticker.C:
 		}
 	}
 }
@@ -136,38 +121,62 @@ func TestWiringHotReloadAppliesConfig(t *testing.T) {
 func TestWiringStopBeforeClose(t *testing.T) {
 	pool := newTestPool(nil)
 	entry := addTestNode(pool, 1, "enabled", netip.Addr{})
-	inFlight := make(chan struct{}, 1)
-	databaseAtStop := make(chan error, 1)
-	var databasePing func() error
-	rt := newTestRuntime(t, pool, Options{
-		Sources: []source.Source{},
-		FetcherFactory: func(ipquality.Node) source.Fetcher {
-			return fetchFunc(func(ctx context.Context, _ string, _ http.Header) ([]byte, error) {
-				inFlight <- struct{}{}
-				<-ctx.Done()
-				databaseAtStop <- databasePing()
-				return nil, ctx.Err()
-			})
-		},
-	})
+	inFlight := make(chan string, 1)
+	serviceURL := blockingCheckService(t, inFlight)
+	rt := newTestRuntime(t, pool, Options{})
 	db := rt.ext.Config.StateDB()
-	databasePing = db.Ping
-	if _, err := rt.ext.Config.Patch([]byte(`{"ipquality_reconcile_interval":"10ms"}`)); err != nil {
+	if _, err := rt.ext.Config.Patch(fmt.Appendf(nil,
+		`{"ipquality_service_url":%q,"ipquality_reconcile_interval":"10ms"}`, serviceURL)); err != nil {
 		t.Fatal(err)
 	}
 	rt.Start()
-	// Set the IP without notifying the topology hook so only reconciliation can pick it up.
+	// Updating the entry directly leaves reconciliation to discover its IP.
 	entry.SetEgressIP(netip.MustParseAddr("192.0.2.1"))
 	receive(t, inFlight)
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := receive(t, databaseAtStop); err != nil {
-		t.Fatalf("worker could not use state.db during shutdown: %v", err)
+	stats, err := rt.service.Stats()
+	if err == nil || stats.InFlight != 0 {
+		t.Fatalf("after Close: service stats = %+v, want no in-flight work and DB closed, err = %v", stats, err)
 	}
 	if err := db.Ping(); err == nil {
 		t.Fatal("state.db still open after Close")
 	}
+}
+
+func TestPinnedIPCheckerUsesSharedState(t *testing.T) {
+	rt := newTestRuntime(t, newTestPool(nil), Options{})
+	db := rt.ext.Config.StateDB()
+	check := pinnedIPChecker(db)
+	ip := netip.MustParseAddr("192.0.2.1")
+	if check(ip) {
+		t.Fatal("missing pinned-port table reported a pinned IP")
+	}
+	if err := pinportstore.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := pinportstore.Insert(context.Background(), db, pinportstore.Row{
+		ID: "disabled-binding", Port: 4567, IP: ip, Enabled: false,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !check(ip) || check(netip.MustParseAddr("192.0.2.2")) {
+		t.Fatal("pinned checker did not recognize the stored binding")
+	}
+}
+
+func blockingCheckService(t *testing.T, requested chan<- string) string {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"ok":true}`) })
+	mux.HandleFunc("GET /check", func(_ http.ResponseWriter, r *http.Request) {
+		requested <- r.URL.Query().Get("ip")
+		<-r.Context().Done()
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server.URL
 }
 
 func newTestPool(lookup func(string) *subscription.Subscription) *topology.GlobalNodePool {
@@ -189,8 +198,13 @@ func addTestNode(pool *topology.GlobalNodePool, id byte, subID string, ip netip.
 
 func newTestRuntime(t *testing.T, pool *topology.GlobalNodePool, opts Options) *Runtime {
 	t.Helper()
-	rt, err := New(t.TempDir(), pool, nil, nil, opts)
+	rt, err := New(t.TempDir(), pool, opts)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.ext.Config.Patch(fmt.Appendf(nil,
+		`{"ipquality_service_url":%q}`, testsupport.FakeCheckService(t))); err != nil {
+		rt.Close()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -199,18 +213,6 @@ func newTestRuntime(t *testing.T, pool *topology.GlobalNodePool, opts Options) *
 		}
 	})
 	return rt
-}
-
-type fetchFunc func(context.Context, string, http.Header) ([]byte, error)
-
-func (f fetchFunc) Get(ctx context.Context, url string, headers http.Header) ([]byte, error) {
-	return f(ctx, url, headers)
-}
-
-func waitForToken(limiter *source.Limiter) error {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	return limiter.Wait(ctx)
 }
 
 func receive[T any](t *testing.T, ch <-chan T) T {
