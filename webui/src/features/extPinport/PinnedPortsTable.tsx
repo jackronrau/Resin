@@ -1,8 +1,13 @@
+import { AlertTriangle } from "lucide-react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
-import { usePinportI18n } from "./i18n/usePinportI18n";
+import { useI18n } from "../../i18n";
+import { CopyS5LinkButton } from "./CopyS5LinkButton";
+import { PINPORT_HEALTHY_COLUMN } from "./i18n";
 import type { mapPinport } from "./mapping";
 import { PinnedPortQualityBadges } from "./PinnedPortQualityBadges";
+import { formatRegion } from "./region";
+import type { S5Toast } from "./useS5Toasts";
 
 type PortRow = ReturnType<typeof mapPinport>;
 
@@ -14,12 +19,13 @@ type Props = {
   onOpen: (id: string, section?: "recommendations") => void;
   onToggleEnabled: (id: string, enabled: boolean) => void;
   onDelete: (id: string, port: number) => void;
+  showS5Toast: (toast: S5Toast) => void;
 };
 
 export function PinnedPortsTable({
-  ports, selectedIds, actionsDisabled, onToggleSelection, onOpen, onToggleEnabled, onDelete,
+  ports, selectedIds, actionsDisabled, onToggleSelection, onOpen, onToggleEnabled, onDelete, showS5Toast,
 }: Props) {
-  const t = usePinportI18n();
+  const { locale, t } = useI18n();
 
   return (
     <div className="data-table-wrap">
@@ -36,12 +42,10 @@ export function PinnedPortsTable({
             <th scope="col">{t("出口 IP")}</th>
             <th scope="col">{t("国家/地区")}</th>
             <th scope="col">{t("质量")}</th>
-            <th scope="col">{t("健康节点数")}</th>
-            <th scope="col">{t("当前连接数")}</th>
-            <th scope="col">{t("上传字节数")}</th>
-            <th scope="col">{t("下载字节数")}</th>
+            <th scope="col">{PINPORT_HEALTHY_COLUMN[locale]}</th>
+            <th scope="col">{t("连接数")}</th>
+            <th scope="col">{t("流量")}</th>
             <th scope="col">{t("备注")}</th>
-            <th scope="col">{t("监听错误")}</th>
             <th scope="col">{t("操作")}</th>
           </tr>
         </thead>
@@ -49,7 +53,7 @@ export function PinnedPortsTable({
           {ports.map((port) => (
             <tr
               key={port.id}
-              className={port.isDown ? "pinned-ports-row-down" : undefined}
+              data-status={port.status}
               onClick={actionsDisabled ? undefined : () => onOpen(port.id)}
             >
               <td onClick={(event) => event.stopPropagation()}>
@@ -64,44 +68,52 @@ export function PinnedPortsTable({
               <td>
                 <div className="pinned-ports-badges">
                   <Badge variant={port.statusVariant}>{t(port.statusKey)}</Badge>
-                  {port.isDown && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={actionsDisabled}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onOpen(port.id, "recommendations");
-                      }}
-                    >
-                      {t("查看推荐")}
-                    </Button>
+                  {port.hasListenError && (
+                    <span className="pinned-port-listen-warning" role="img" title={port.listenError} aria-label={port.listenError}>
+                      <AlertTriangle size={16} aria-hidden="true" />
+                    </span>
                   )}
                 </div>
               </td>
               <td className="mono">{port.ip}</td>
-              <td>{port.country}</td>
+              <td>{formatRegion(port.country)}</td>
               <td><PinnedPortQualityBadges quality={port.quality} /></td>
               <td>{port.healthyNodes}</td>
               <td>{port.activeConnections}</td>
-              <td className="pinned-ports-bytes">{port.bytesUp}</td>
-              <td className="pinned-ports-bytes">{port.bytesDown}</td>
+              <td>{port.traffic}</td>
               <td>{port.label}</td>
-              <td>{port.listenError}</td>
               <td onClick={(event) => event.stopPropagation()}>
-                <div className="pinned-ports-actions pinned-port-row-actions">
+                <div className="subscriptions-row-actions">
                   <Button size="sm" variant="ghost" disabled={actionsDisabled} onClick={() => onOpen(port.id)}>
                     {t("详情")}
                   </Button>
+                  {port.isDown && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="pinned-port-view-recommendations"
+                      disabled={actionsDisabled}
+                      onClick={() => onOpen(port.id, "recommendations")}
+                    >
+                      {t("查看推荐")}
+                    </Button>
+                  )}
+                  <CopyS5LinkButton id={port.id} showToast={showS5Toast} />
                   <Button
                     size="sm"
-                    variant="secondary"
+                    variant="ghost"
                     disabled={actionsDisabled}
                     onClick={() => onToggleEnabled(port.id, !port.enabled)}
                   >
                     {t(port.enabled ? "停用" : "启用端口")}
                   </Button>
-                  <Button size="sm" variant="danger" disabled={actionsDisabled} onClick={() => onDelete(port.id, port.port)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="pinned-port-delete-action"
+                    disabled={actionsDisabled}
+                    onClick={() => onDelete(port.id, port.port)}
+                  >
                     {t("删除")}
                   </Button>
                 </div>

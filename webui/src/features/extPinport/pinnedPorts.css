@@ -1,6 +1,5 @@
 .pinned-ports-filters,
-.pinned-ports-actions,
-.pinned-ports-badges {
+.pinned-ports-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -23,8 +22,14 @@
   padding-block: 0;
 }
 
-.pinned-ports-list {
+.pinned-ports-page,
+.pinned-ports-list,
+.pinned-ports-list > .data-table-wrap {
   min-width: 0;
+}
+
+.pinned-ports-list > .data-table-wrap {
+  overflow-x: auto;
 }
 
 .pinned-ports-list .list-card-header {
@@ -35,20 +40,58 @@
   cursor: default;
 }
 
-.pinned-ports-table tbody .pinned-ports-row-down {
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+.data-table.pinned-ports-table {
+  min-width: 0;
 }
 
-.pinned-ports-badges {
-  align-items: center;
-}
-
-.pinned-ports-table .pinned-ports-bytes {
+.pinned-ports-table :is(th, td) {
   white-space: nowrap;
 }
 
-.pinned-port-row-actions {
+.pinned-ports-table tr[data-status="down"] > td:first-child {
+  box-shadow: inset 3px 0 var(--danger);
+}
+
+.pinned-ports-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.pinned-port-listen-warning {
+  display: inline-flex;
+  color: var(--danger);
+}
+
+.pinned-ports-table .subscriptions-row-actions {
   flex-wrap: nowrap;
+}
+
+.pinned-ports-table .subscriptions-row-actions .btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.pinned-ports-table .subscriptions-row-actions .btn:hover:enabled {
+  background: rgba(20, 112, 255, 0.08);
+  color: #0e4ca9;
+}
+
+.pinned-ports-table .subscriptions-row-actions .pinned-port-view-recommendations {
+  color: #0e4ca9;
+}
+
+.pinned-ports-table .subscriptions-row-actions .pinned-port-delete-action,
+.pinned-ports-table .subscriptions-row-actions .pinned-port-delete-action:hover:enabled {
+  color: var(--danger);
+}
+
+@media (max-width: 768px) {
+  .main:has(.pinned-ports-page) {
+    min-width: 0;
+  }
 }
 
 .pinned-port-drawer {

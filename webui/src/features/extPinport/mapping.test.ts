@@ -35,10 +35,20 @@ describe("pinned port display mapping", () => {
       activeConnections: 1,
       bytesUp: "1.5 KB",
       bytesDown: "1 MB",
+      traffic: "↑1.5 KB / ↓1 MB",
       createdAt: formatNsTimestamp(list.items[0].created_at_ns),
       updatedAt: formatNsTimestamp(list.items[0].updated_at_ns),
       lastSwitchedAt: "—",
     });
+  });
+
+  it.each([
+    { listenError: undefined, expected: false },
+    { listenError: null, expected: false },
+    { listenError: "", expected: false },
+    { listenError: "address already in use", expected: true },
+  ])("maps hasListenError to $expected for $listenError", ({ listenError, expected }) => {
+    expect(mapPinport({ ...sample, listen_error: listenError }).hasListenError).toBe(expected);
   });
 
   it("displays a dash for empty strings and missing or zero timestamps", () => {

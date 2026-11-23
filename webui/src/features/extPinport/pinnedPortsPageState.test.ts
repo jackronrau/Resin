@@ -4,6 +4,7 @@ import {
   applyFilters,
   initPinnedPortsPageState,
   resetFilters,
+  resolveDeepLinkPort,
   setPage,
   setPageSize,
   toListQuery,
@@ -48,3 +49,24 @@ test("paging preserves applied filters and changing size returns to page one", (
   expect(params(resized)).toEqual({ status: "degraded", limit: "50", offset: "0" });
   expect(params(setPage(resized, 1))).toEqual({ status: "degraded", limit: "50", offset: "50" });
 });
+
+const ports = [{ id: "port-one", port: 20000 }, { id: "port-two", port: 20001 }];
+
+test("resolveDeepLinkPort finds the ID for the requested port number", () => {
+  expect(resolveDeepLinkPort("?view=all&port=20001", ports)).toEqual({ id: "port-two" });
+});
+
+test("resolveDeepLinkPort returns the port number when no binding matches", () => {
+  expect(resolveDeepLinkPort("?port=20002", ports)).toEqual({ notFound: 20002 });
+});
+
+test("resolveDeepLinkPort ignores a missing port parameter", () => {
+  expect(resolveDeepLinkPort("?view=all", ports)).toBeUndefined();
+});
+
+test.each(["", "abc", "1.5", "0", "65536", "2e4", "0x4e20"])(
+  "resolveDeepLinkPort ignores invalid port %j",
+  (value) => {
+    expect(resolveDeepLinkPort(`?port=${value}`, ports)).toBeUndefined();
+  },
+);
