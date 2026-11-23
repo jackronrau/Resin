@@ -40,5 +40,8 @@ known conflict points.
 | `webui/src/app/routes.tsx` | `AppRoutes` | register the pinned-port and extension settings page routes | R5 |
 | `webui/src/components/AppShell.tsx` | `navItems` | link to pinned ports and extension settings from the side menu | R5 |
 | `webui/src/i18n/translations.ts` | `EXACT_ZH_TO_EN` | include pinned-port and extension settings translations in both locales | R5 |
+| `cmd/resin/main.go` | `main` | dispatch the `ctl` subcommand to `internal/ext/ctl` | R6 |
+| `cmd/resin/ctl.go` | `runCtl` | connect the CLI to the process streams and environment | R6 |
+| `cmd/resin/ctl_test.go` | `TestCtlMainEntry` | verify CLI dispatch and exit status through the binary entry point | R6 |
 
 Upstream base: v1.4.1 (`8e9f74e`).

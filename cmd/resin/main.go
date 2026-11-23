@@ -46,6 +46,9 @@ type topologyRuntime struct {
 const downloadUserAgent = "clash.meta"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "ctl" {
+		os.Exit(runCtl(os.Args[2:]))
+	}
 	if err := run(); err != nil {
 		fatalf("%v", err)
 	}
