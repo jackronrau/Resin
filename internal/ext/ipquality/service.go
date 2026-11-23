@@ -87,6 +87,7 @@ type Options struct {
 	ServiceTimeout      time.Duration
 	FailedRetryInterval time.Duration
 	HTTPClient          *http.Client
+	RetrySleep          func(context.Context, time.Duration) error
 }
 
 // Service schedules IP quality checks and owns their workers.

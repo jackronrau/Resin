@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -20,7 +21,7 @@ func TestCheckMergesMetadataAndKeepsItOnFailure(t *testing.T) {
 			io.WriteString(w, failedBody)
 		case 2:
 			io.WriteString(w, `{"ok":true,"summary":{"flags":{"native":true}},"sources":{"ipsuper":{"ok":true}}}`)
-		case 3:
+		case 3, 4, 5:
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		}
 	})
@@ -58,8 +59,8 @@ func TestCheckMergesMetadataAndKeepsItOnFailure(t *testing.T) {
 	assertCheckMetadata(t, insufficient, want, store.StatusInsufficientSources)
 
 	written, err = s.check(context.Background(), testIP)
-	if !written || err == nil {
-		t.Fatalf("HTTP error = (%t, %v), want failed row and error", written, err)
+	if !written || err == nil || !strings.HasSuffix(err.Error(), "(after 3 attempts)") || check.Load() != 5 {
+		t.Fatalf("HTTP error = (%t, %v), hits = %d; want failed row after 3 HTTP errors and 5 total hits", written, err, check.Load())
 	}
 	failed, err = records.Get(original.IP)
 	must(t, err)
