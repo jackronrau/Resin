@@ -15,6 +15,8 @@ import { QUALITY_USAGES } from "../extQuality/types";
 import { pinportApi } from "./api";
 import { usePinportI18n } from "./i18n/usePinportI18n";
 import { mapPinportList, PINPORT_STATUS_BADGES } from "./mapping";
+import { PinnedPortConfirmDialog } from "./PinnedPortConfirmDialog";
+import { PinnedPortDrawer } from "./PinnedPortDrawer";
 import { PinnedPortsTable } from "./PinnedPortsTable";
 import {
   applyFilters,
@@ -25,6 +27,7 @@ import {
   toListQuery,
 } from "./pinnedPortsPageState";
 import type { PinnedPortsFilters } from "./pinnedPortsPageState";
+import { INVALID_LABEL_KEY } from "./portDrawerLogic";
 import type { PinportBatchBody, PinportCreateBody } from "./types";
 import { validateBatchLabelPrefix, validateCount, validateIPv4, validateLabel, validateMinScore, validatePort } from "./validation";
 import "./pinnedPorts.css";
@@ -33,6 +36,7 @@ const LIST_KEY = ["ext-pinned-ports", "list"] as const;
 const PAGE_SIZES = [20, 50, 100] as const;
 
 type CreateMode = "single" | "batch";
+type RowAction = { kind: "set-enabled"; id: string; enabled: boolean } | { kind: "delete"; id: string };
 type CreateRequest =
   | { mode: "single"; body: PinportCreateBody }
   | { mode: "batch"; body: PinportBatchBody };
@@ -90,7 +94,7 @@ function PinnedPortCreateDialog({
 
       if (!validateIPv4(ip)) return setValidationError("请输入有效的 IPv4 地址");
       if (!validatePort(port)) return setValidationError("端口必须是 1–65535 之间的整数");
-      if (!validateLabel(label)) return setValidationError("备注最多 128 个字符，且不能包含控制字符");
+      if (!validateLabel(label)) return setValidationError(INVALID_LABEL_KEY);
 
       mutation.mutate({ mode, body: { ip, port, label: label || undefined, force_shared: fields.has("force_shared") } });
       return;
@@ -219,13 +223,41 @@ export function PinnedPortsPage() {
   const [listState, setListState] = useState(() => initPinnedPortsPageState(PAGE_SIZES[0]));
   const [createMode, setCreateMode] = useState<CreateMode>();
   const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
-  const [detailTarget, setDetailTarget] = useState<{ selectedId: string; section: "recommendations" }>();
+  const [detailTarget, setDetailTarget] = useState<{ id: string; section?: "recommendations" }>();
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; port: number }>();
 
   const listParams = toListQuery(listState);
   const listQuery = useQuery({
     queryKey: [...LIST_KEY, listParams],
     queryFn: () => pinportApi.list(listParams),
     select: mapPinportList,
+  });
+
+  async function refreshList(message: string) {
+    showToast("success", message);
+    await queryClient.invalidateQueries({ queryKey: LIST_KEY });
+  }
+
+  const rowAction = useMutation({
+    mutationFn: async (action: RowAction) => {
+      if (action.kind === "delete") await pinportApi.remove(action.id);
+      else await pinportApi.patch(action.id, { enabled: action.enabled });
+    },
+    onSuccess: async (_, action) => {
+      if (action.kind === "delete") {
+        setDeleteTarget(undefined);
+        setDetailTarget((current) => current?.id === action.id ? undefined : current);
+        setSelectedIds((current) => {
+          const next = new Set(current);
+          next.delete(action.id);
+          return next;
+        });
+      }
+      await refreshList(t(action.kind === "delete" ? "固定端口已删除" : "固定端口已更新"));
+    },
+    onError: (error, action) => {
+      if (action.kind === "set-enabled") showToast("error", formatApiErrorMessage(error, t));
+    },
   });
   const total = listQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / listState.pageSize));
@@ -246,8 +278,13 @@ export function PinnedPortsPage() {
     });
   }
 
+  function confirmDelete(id: string, port: number) {
+    rowAction.reset();
+    setDeleteTarget({ id, port });
+  }
+
   return (
-    <section className="nodes-page" data-selected-id={detailTarget?.selectedId} data-section={detailTarget?.section}>
+    <section className="nodes-page" data-selected-id={detailTarget?.id} data-section={detailTarget?.section}>
       <header className="module-header">
         <div>
           <h2>{t("固定端口")}</h2>
@@ -308,8 +345,11 @@ export function PinnedPortsPage() {
           <PinnedPortsTable
             ports={listQuery.data.items}
             selectedIds={selectedIds}
+            actionsDisabled={rowAction.isPending}
             onToggleSelection={toggleSelection}
-            onViewRecommendations={(selectedId) => setDetailTarget({ selectedId, section: "recommendations" })}
+            onOpen={(id, section) => setDetailTarget({ id, section })}
+            onToggleEnabled={(id, enabled) => rowAction.mutate({ kind: "set-enabled", id, enabled })}
+            onDelete={confirmDelete}
           />
         ) : <p className="empty-box">{t("无固定端口")}</p>)}
 
@@ -332,9 +372,30 @@ export function PinnedPortsPage() {
           onClose={() => setCreateMode(undefined)}
           onCreated={(message) => {
             setCreateMode(undefined);
-            showToast("success", message);
-            void queryClient.invalidateQueries({ queryKey: LIST_KEY });
+            void refreshList(message);
           }}
+        />
+      )}
+      {detailTarget && (
+        <PinnedPortDrawer
+          key={detailTarget.id}
+          id={detailTarget.id}
+          focusRecommendations={detailTarget.section === "recommendations"}
+          onClose={() => setDetailTarget(undefined)}
+          onChanged={refreshList}
+          onDelete={(port) => confirmDelete(detailTarget.id, port)}
+        />
+      )}
+      {deleteTarget && (
+        <PinnedPortConfirmDialog
+          title={t("删除固定端口")}
+          message={t("确定删除固定端口 {{port}}？", { port: deleteTarget.port })}
+          error={rowAction.error ? formatApiErrorMessage(rowAction.error, t) : ""}
+          pending={rowAction.isPending}
+          confirmLabel={t("删除")}
+          destructive
+          onCancel={() => setDeleteTarget(undefined)}
+          onConfirm={() => rowAction.mutate({ kind: "delete", id: deleteTarget.id })}
         />
       )}
     </section>

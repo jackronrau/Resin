@@ -2,6 +2,7 @@ import { formatBytes } from "../../lib/bytes";
 import { mapNodeQuality } from "../extQuality/mapping";
 import { QUALITY_USAGES } from "../extQuality/types";
 import { formatPinportText, formatPinportTimestamp } from "./format";
+import { sortSwitchHistory } from "./portDrawerLogic";
 import type { ItemsResponse, PageResponse, Pinport, PinportQuality, PinportRecommendation, PinportStatus } from "./types";
 
 export const PINPORT_STATUS_BADGES = {
@@ -31,13 +32,11 @@ export function mapPinport(port: Pinport) {
     createdAt: formatPinportTimestamp(port.created_at_ns),
     updatedAt: formatPinportTimestamp(port.updated_at_ns),
     lastSwitchedAt: formatPinportTimestamp(port.last_switched_at_ns),
-    switchHistory: [...port.switch_history]
-      .sort((first, second) => second.at_ns - first.at_ns)
-      .map(({ from_ip, to_ip, at_ns }) => ({
-        fromIP: from_ip,
-        toIP: to_ip,
-        at: formatPinportTimestamp(at_ns),
-      })),
+    switchHistory: sortSwitchHistory(port.switch_history).map(({ from_ip, to_ip, at_ns }) => ({
+      fromIP: from_ip,
+      toIP: to_ip,
+      at: formatPinportTimestamp(at_ns),
+    })),
     status: port.status,
     ...PINPORT_STATUS_BADGES[port.status],
     isDown: port.status === "down",
