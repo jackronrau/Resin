@@ -8,6 +8,7 @@ import { Card } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { formatApiErrorMessage } from "../../lib/error-message";
 import { pinportApi } from "./api";
+import { CopyS5LinkButton } from "./CopyS5LinkButton";
 import { PINPORT_EMPTY } from "./format";
 import { usePinportI18n } from "./i18n/usePinportI18n";
 import { mapPinport, mapPinportRecommendation } from "./mapping";
@@ -24,6 +25,7 @@ import {
 } from "./portDrawerLogic";
 import type { PortEdit } from "./portDrawerLogic";
 import type { PinportPatchBody } from "./types";
+import type { S5Toast } from "./useS5Toasts";
 
 type Props = {
   id: string;
@@ -31,6 +33,7 @@ type Props = {
   onClose: () => void;
   onDelete: (port: number) => void;
   onChanged: (message: string) => Promise<void>;
+  showS5Toast: (toast: S5Toast) => void;
 };
 
 type PortChange =
@@ -42,7 +45,7 @@ function focusSection(heading: HTMLHeadingElement | null) {
   heading?.scrollIntoView({ block: "start" });
 }
 
-export function PinnedPortDrawer({ id, focusRecommendations, onClose, onDelete, onChanged }: Props) {
+export function PinnedPortDrawer({ id, focusRecommendations, onClose, onDelete, onChanged, showS5Toast }: Props) {
   const t = usePinportI18n();
   const queryClient = useQueryClient();
   const drawer = useRef<HTMLDivElement>(null);
@@ -237,6 +240,7 @@ export function PinnedPortDrawer({ id, focusRecommendations, onClose, onDelete, 
                   {t("允许共享出口 IP（force_shared）")}
                 </label>
                 <div className="pinned-ports-actions">
+                  <CopyS5LinkButton id={id} showToast={showS5Toast} />
                   <Button
                     size="sm"
                     variant="secondary"

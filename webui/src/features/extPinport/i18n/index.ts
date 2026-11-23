@@ -8,6 +8,8 @@ const exportDescriptions = Object.fromEntries(
   PINPORT_EXPORT_FORMATS.map(({ description, descriptionEn }) => [description, descriptionEn]),
 ) as Record<FormatDescription, string>;
 
+export const PINPORT_HEALTHY_COLUMN = { "zh-CN": "健康节点", "en-US": "Healthy" } as const;
+
 export const EXT_PINPORT_ZH_TO_EN = {
   ...qualityCommonZhToEn,
   ...exportDescriptions,
@@ -36,6 +38,8 @@ export const EXT_PINPORT_ZH_TO_EN = {
   "质量": "Quality",
   "健康节点": "Healthy Nodes",
   "健康节点数": "Healthy Nodes",
+  "连接数": "Conns",
+  "流量": "Traffic",
   "当前连接数": "Active Connections",
   "上传字节数": "Bytes Uploaded",
   "下载字节数": "Bytes Downloaded",
@@ -63,6 +67,7 @@ export const EXT_PINPORT_ZH_TO_EN = {
   "固定端口已删除": "Pinned port deleted",
   "无固定端口": "No Pinned Ports",
   "加载固定端口失败": "Failed to load pinned ports",
+  "未找到固定端口 {{port}}": "Pinned port {{port}} was not found",
   "留空自动分配端口": "Leave blank to assign a port automatically",
   "允许共享出口 IP": "Allow Shared Egress IP",
   "允许共享出口 IP（force_shared）": "Allow shared egress IP (force_shared)",

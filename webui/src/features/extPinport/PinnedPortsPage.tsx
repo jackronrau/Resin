@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
@@ -22,18 +23,24 @@ import { PinnedPortsTable } from "./PinnedPortsTable";
 import {
   applyFilters,
   initPinnedPortsPageState,
+  parseDeepLinkPort,
   resetFilters,
+  resolveDeepLinkPort,
   setPage,
   setPageSize,
   toListQuery,
 } from "./pinnedPortsPageState";
 import type { PinnedPortsFilters } from "./pinnedPortsPageState";
 import { INVALID_LABEL_KEY } from "./portDrawerLogic";
+import { S5Toasts } from "./S5Toasts";
 import type { PinportBatchBody, PinportCreateBody } from "./types";
+import { useS5Toasts } from "./useS5Toasts";
 import { validateBatchLabelPrefix, validateCount, validateIPv4, validateLabel, validateMinScore, validatePort } from "./validation";
 import "./pinnedPorts.css";
 
 const LIST_KEY = ["ext-pinned-ports", "list"] as const;
+// The list API accepts this limit, which covers every possible TCP port.
+const DEEP_LINK_LIST_PARAMS = { limit: 100_000 } as const;
 const PAGE_SIZES = [20, 50, 100] as const;
 
 type CreateMode = "single" | "batch";
@@ -220,7 +227,10 @@ function PinnedPortCreateDialog({
 export function PinnedPortsPage() {
   const t = usePinportI18n();
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { toasts, showToast, dismissToast } = useToast();
+  const { toasts: s5Toasts, showToast: showS5Toast, dismissToast: dismissS5Toast } = useS5Toasts();
   const [listState, setListState] = useState(() => initPinnedPortsPageState(PAGE_SIZES[0]));
   const [createMode, setCreateMode] = useState<CreateMode>();
   const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
@@ -234,6 +244,43 @@ export function PinnedPortsPage() {
     queryFn: () => pinportApi.list(listParams),
     select: mapPinportList,
   });
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const value = params.get("port");
+    if (value === null) return;
+
+    params.delete("port");
+    function clearDeepLink() {
+      void navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, {
+        replace: true,
+        state: location.state,
+      });
+    }
+
+    if (parseDeepLinkPort(value) === undefined) {
+      clearDeepLink();
+      return;
+    }
+
+    let current = true;
+    void queryClient.fetchQuery({
+      queryKey: [...LIST_KEY, DEEP_LINK_LIST_PARAMS],
+      queryFn: () => pinportApi.list(DEEP_LINK_LIST_PARAMS),
+    }).then(({ items }) => {
+      if (!current) return;
+      const target = resolveDeepLinkPort(location.search, items);
+      if (target?.id !== undefined) setDetailTarget({ id: target.id });
+      else if (target?.notFound !== undefined) showToast("error", t("未找到固定端口 {{port}}", { port: target.notFound }));
+      clearDeepLink();
+    }, (error: unknown) => {
+      if (!current) return;
+      showToast("error", formatApiErrorMessage(error, t));
+      clearDeepLink();
+    });
+
+    return () => { current = false; };
+  }, [location, navigate, queryClient, showToast, t]);
 
   async function refreshList(message: string) {
     showToast("success", message);
@@ -286,7 +333,7 @@ export function PinnedPortsPage() {
   }
 
   return (
-    <section className="nodes-page" data-selected-id={detailTarget?.id} data-section={detailTarget?.section}>
+    <section className="nodes-page pinned-ports-page" data-selected-id={detailTarget?.id} data-section={detailTarget?.section}>
       <header className="module-header">
         <div>
           <h2>{t("固定端口")}</h2>
@@ -372,6 +419,7 @@ export function PinnedPortsPage() {
             onOpen={(id, section) => setDetailTarget({ id, section })}
             onToggleEnabled={(id, enabled) => rowAction.mutate({ kind: "set-enabled", id, enabled })}
             onDelete={confirmDelete}
+            showS5Toast={showS5Toast}
           />
         ) : <p className="empty-box">{t("无固定端口")}</p>)}
 
@@ -388,6 +436,7 @@ export function PinnedPortsPage() {
       </Card>
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <S5Toasts toasts={s5Toasts} onDismiss={dismissS5Toast} />
       {createMode && (
         <PinnedPortCreateDialog
           mode={createMode}
@@ -406,6 +455,7 @@ export function PinnedPortsPage() {
           onClose={() => setDetailTarget(undefined)}
           onChanged={refreshList}
           onDelete={(port) => confirmDelete(detailTarget.id, port)}
+          showS5Toast={showS5Toast}
         />
       )}
       {deleteTarget && (

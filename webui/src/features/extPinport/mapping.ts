@@ -20,7 +20,10 @@ function mapQuality(quality: PinportQuality | null) {
   });
 }
 
-export function mapPinport(port: Pinport) {
+export function mapPinport(port: Omit<Pinport, "listen_error"> & { listen_error?: string | null }) {
+  const bytesUp = formatBytes(port.bytes_up);
+  const bytesDown = formatBytes(port.bytes_down);
+
   return {
     id: port.id,
     port: port.port,
@@ -42,9 +45,11 @@ export function mapPinport(port: Pinport) {
     isDown: port.status === "down",
     healthyNodes: port.healthy_nodes,
     activeConnections: port.active_connections,
-    bytesUp: formatBytes(port.bytes_up),
-    bytesDown: formatBytes(port.bytes_down),
-    listenError: formatPinportText(port.listen_error),
+    bytesUp,
+    bytesDown,
+    traffic: `↑${bytesUp} / ↓${bytesDown}`,
+    listenError: formatPinportText(port.listen_error ?? undefined),
+    hasListenError: typeof port.listen_error === "string" && port.listen_error.length > 0,
     country: formatPinportText(port.country),
     quality: mapQuality(port.quality),
   };

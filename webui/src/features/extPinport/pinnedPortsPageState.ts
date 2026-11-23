@@ -1,5 +1,6 @@
 import type { PinportListQuery } from "./query";
-import type { PinportStatus } from "./types";
+import type { Pinport, PinportStatus } from "./types";
+import { validatePort } from "./validation";
 
 export type PinnedPortsFilters = {
   status: PinportStatus | "";
@@ -43,4 +44,19 @@ export function setPageSize(state: PinnedPortsPageState, pageSize: number): Pinn
 
 export function toListQuery({ filters, page, pageSize }: PinnedPortsPageState): PinportListQuery {
   return { ...filters, limit: pageSize, offset: page * pageSize };
+}
+
+export function parseDeepLinkPort(value: string | null): number | undefined {
+  if (value === null || !/^\d+$/.test(value)) return undefined;
+
+  const port = Number(value);
+  return validatePort(port) ? port : undefined;
+}
+
+export function resolveDeepLinkPort(search: string, ports: readonly Pick<Pinport, "port" | "id">[]) {
+  const port = parseDeepLinkPort(new URLSearchParams(search).get("port"));
+  if (port === undefined) return undefined;
+
+  const match = ports.find((item) => item.port === port);
+  return match ? { id: match.id } : { notFound: port };
 }
