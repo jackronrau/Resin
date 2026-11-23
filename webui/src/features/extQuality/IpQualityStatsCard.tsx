@@ -13,14 +13,15 @@ type Props = {
 
 const serviceStates = {
   normal: { variant: "success", label: "服务正常" },
+  degraded: { variant: "warning", label: "部分失败" },
   abnormal: { variant: "danger", label: "服务异常" },
-  unknown: { variant: "muted", label: "—" },
 } as const;
 
 export function IpQualityStatsCard({ stats, isError, selectedStatus, onStatusSelect }: Props) {
   const { t } = useI18n();
   const view = stats && mapIpQualityStats(stats);
   const service = view?.service;
+  const failureCount = service && t("连续失败 {{count}} 次", { count: service.consecutiveFailures });
 
   return (
     <Card className="ip-quality-stats platform-cards-container">
@@ -30,14 +31,12 @@ export function IpQualityStatsCard({ stats, isError, selectedStatus, onStatusSel
           <Badge
             className="ip-quality-service-status"
             variant={serviceStates[service.state].variant}
-            title={service.error ?? undefined}
+            title={service.error ? failureCount + " · " + service.error : failureCount}
           >
             <span>{t(serviceStates[service.state].label)}</span>
             <span>{service.hostname ?? "—"}</span>
             <span>{t("上次健康检查 {{time}}", { time: service.lastHealthAt ?? "—" })}</span>
-            {service.state === "abnormal" && (
-              <span>{t("连续失败 {{count}} 次", { count: service.consecutiveFailures })}</span>
-            )}
+            {service.state !== "normal" && <span>{failureCount}</span>}
           </Badge>
         )}
       </div>
