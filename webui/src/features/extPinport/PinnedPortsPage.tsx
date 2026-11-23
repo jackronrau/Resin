@@ -13,6 +13,7 @@ import { formatApiErrorMessage } from "../../lib/error-message";
 import { usageKey } from "../extQuality/mapping";
 import { QUALITY_USAGES } from "../extQuality/types";
 import { pinportApi } from "./api";
+import { ExportPanel } from "./ExportPanel";
 import { usePinportI18n } from "./i18n/usePinportI18n";
 import { mapPinportList, PINPORT_STATUS_BADGES } from "./mapping";
 import { PinnedPortConfirmDialog } from "./PinnedPortConfirmDialog";
@@ -223,6 +224,7 @@ export function PinnedPortsPage() {
   const [listState, setListState] = useState(() => initPinnedPortsPageState(PAGE_SIZES[0]));
   const [createMode, setCreateMode] = useState<CreateMode>();
   const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
+  const [exportOpen, setExportOpen] = useState(false);
   const [detailTarget, setDetailTarget] = useState<{ id: string; section?: "recommendations" }>();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; port: number }>();
 
@@ -338,7 +340,27 @@ export function PinnedPortsPage() {
             <h3 id="pinned-ports-list-title">{t("固定端口列表")}</h3>
             <p>{t("共 {{total}} 个固定端口", { total })}</p>
           </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-expanded={exportOpen}
+            aria-controls={exportOpen ? "pinned-port-export" : undefined}
+            onClick={() => setExportOpen((open) => !open)}
+          >
+            {t("导出")}
+          </Button>
         </div>
+        {exportOpen && (
+          <ExportPanel
+            ports={listQuery.data?.items ?? []}
+            selectedIds={selectedIds}
+            onToggleSelection={toggleSelection}
+            onClearSelection={() => setSelectedIds(new Set())}
+            onPortsNotFound={() => queryClient.invalidateQueries({ queryKey: LIST_KEY })}
+            onClose={() => setExportOpen(false)}
+            showToast={showToast}
+          />
+        )}
         {listQuery.isPending && <p className="muted" role="status">{t("正在加载固定端口…")}</p>}
         {listQuery.isError && <p className="callout callout-error" role="alert">{formatApiErrorMessage(listQuery.error, t)}</p>}
         {listQuery.data && (listQuery.data.items.length ? (
