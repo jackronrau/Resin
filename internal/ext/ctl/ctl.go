@@ -13,7 +13,6 @@ import (
 const (
 	defaultServer  = "http://127.0.0.1:2260"
 	defaultTimeout = 30 * time.Second
-	usage          = "Usage: resin ctl [--server URL] [--token TOKEN] [--timeout DURATION] <ip|port|config|help>"
 )
 
 // Env supplies streams and environment lookups to Run. HTTPClient optionally
@@ -77,6 +76,13 @@ func Run(ctx context.Context, args []string, env Env) int {
 	case "ip":
 		return runIP(cmd)
 	case "port":
+		if len(cmd.args) == 1 {
+			switch cmd.args[0] {
+			case "help", "-h", "--help":
+				fmt.Fprintln(env.Stdout, portGroupUsage())
+				return 0
+			}
+		}
 		return runPort(cmd)
 	case "config":
 		return runConfig(cmd)
