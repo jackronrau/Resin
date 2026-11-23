@@ -1,0 +1,22 @@
+[
+  {
+    "id": "port-a",
+    "label": "Office West",
+    "host": "proxy.example.test",
+    "port": 4001,
+    "user": "Office West",
+    "password": "tok3n",
+    "ip": "192.0.2.10",
+    "country": "us"
+  },
+  {
+    "id": "port-b",
+    "label": "",
+    "host": "proxy.example.test",
+    "port": 4002,
+    "user": "port-4002",
+    "password": "tok3n",
+    "ip": "192.0.2.20",
+    "country": "jp"
+  }
+]

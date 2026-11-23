@@ -1,0 +1,31 @@
+{
+  "items": [
+    {
+      "ip": "192.0.2.4",
+      "country": "us",
+      "healthy_nodes": 2,
+      "occupied": false,
+      "same_country": true,
+      "same_usage": true,
+      "quality": { "score": 75, "usage": "residential", "native": false }
+    },
+    {
+      "ip": "192.0.2.3",
+      "country": "us",
+      "healthy_nodes": 1,
+      "occupied": true,
+      "same_country": true,
+      "same_usage": true,
+      "quality": { "score": 99, "usage": "residential", "native": null }
+    },
+    {
+      "ip": "192.0.2.2",
+      "country": "ca",
+      "healthy_nodes": 1,
+      "occupied": false,
+      "same_country": false,
+      "same_usage": true,
+      "quality": { "score": 100, "usage": "residential", "native": null }
+    }
+  ]
+}

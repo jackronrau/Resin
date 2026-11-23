@@ -1,0 +1,72 @@
+import { formatBytes } from "../../lib/bytes";
+import { mapNodeQuality } from "../extQuality/mapping";
+import { QUALITY_USAGES } from "../extQuality/types";
+import { formatPinportText, formatPinportTimestamp } from "./format";
+import type { ItemsResponse, PageResponse, Pinport, PinportQuality, PinportRecommendation, PinportStatus } from "./types";
+
+const statusBadges = {
+  active: { statusVariant: "success", statusKey: "运行中" },
+  degraded: { statusVariant: "warning", statusKey: "已降级" },
+  down: { statusVariant: "danger", statusKey: "不可用" },
+  disabled: { statusVariant: "muted", statusKey: "已禁用" },
+} as const satisfies Record<PinportStatus, { statusVariant: string; statusKey: string }>;
+
+function mapQuality(quality: PinportQuality | null) {
+  return mapNodeQuality({
+    quality_score: quality?.score ?? null,
+    quality_usage: QUALITY_USAGES.find((usage) => usage === quality?.usage) ?? null,
+    quality_native: quality?.native ?? null,
+  });
+}
+
+export function mapPinport(port: Pinport) {
+  return {
+    id: port.id,
+    port: port.port,
+    ip: port.ip,
+    label: formatPinportText(port.label),
+    forceShared: port.force_shared,
+    enabled: port.enabled,
+    preferredNodeHash: formatPinportText(port.preferred_node_hash),
+    createdAt: formatPinportTimestamp(port.created_at_ns),
+    updatedAt: formatPinportTimestamp(port.updated_at_ns),
+    lastSwitchedAt: formatPinportTimestamp(port.last_switched_at_ns),
+    switchHistory: [...port.switch_history]
+      .sort((first, second) => second.at_ns - first.at_ns)
+      .map(({ from_ip, to_ip, at_ns }) => ({
+        fromIP: from_ip,
+        toIP: to_ip,
+        at: formatPinportTimestamp(at_ns),
+      })),
+    status: port.status,
+    ...statusBadges[port.status],
+    isDown: port.status === "down",
+    healthyNodes: port.healthy_nodes,
+    activeConnections: port.active_connections,
+    bytesUp: formatBytes(port.bytes_up),
+    bytesDown: formatBytes(port.bytes_down),
+    listenError: formatPinportText(port.listen_error),
+    country: formatPinportText(port.country),
+    quality: mapQuality(port.quality),
+  };
+}
+
+export function mapPinportList(page: PageResponse<Pinport>) {
+  return { ...page, items: page.items.map(mapPinport) };
+}
+
+export function mapPinportRecommendation(recommendation: PinportRecommendation) {
+  return {
+    ip: recommendation.ip,
+    country: formatPinportText(recommendation.country),
+    healthyNodes: recommendation.healthy_nodes,
+    occupied: recommendation.occupied,
+    sameCountry: recommendation.same_country,
+    sameUsage: recommendation.same_usage,
+    quality: mapQuality(recommendation.quality),
+  };
+}
+
+export function mapPinportRecommendations(response: ItemsResponse<PinportRecommendation>) {
+  return { items: response.items.map(mapPinportRecommendation) };
+}
