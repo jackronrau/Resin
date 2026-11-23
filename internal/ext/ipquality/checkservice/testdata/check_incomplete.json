@@ -1,0 +1,18 @@
+{
+  "schema": "v2",
+  "ok": true,
+  "complete": false,
+  "ip": "192.0.2.1",
+  "requested": ["ippure", "ipsuper"],
+  "summary": {
+    "risk": 33.5,
+    "risk_level": "medium",
+    "risk_source": "ippure",
+    "network_type": "residential",
+    "country_code": "GB",
+    "flags": {"native": false, "residential": true, "proxy": false}
+  },
+  "sources": {
+    "ippure": {"ok": true, "status": 200, "ms": 17, "via": "direct", "error": null, "data": {}}
+  }
+}

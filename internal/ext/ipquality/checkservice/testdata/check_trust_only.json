@@ -1,0 +1,17 @@
+{
+  "schema": "v2",
+  "ok": true,
+  "complete": true,
+  "ip": "192.0.2.4",
+  "requested": ["ipsuper"],
+  "summary": {
+    "risk": null,
+    "trust": 72.5,
+    "network_type": "isp",
+    "verdict": "trusted connection",
+    "flags": {"native": true}
+  },
+  "sources": {
+    "ipsuper": {"ok": true, "status": 200, "ms": 22, "via": "direct", "error": null, "data": {}}
+  }
+}
