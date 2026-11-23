@@ -27,6 +27,10 @@ type Options struct {
 	Logger     *log.Logger
 	Now        func() time.Time
 	TestHooks  TestHooks // Test-only synchronization and observation.
+
+	// OnSwitched is optional. Switch calls it after committing and publishing
+	// the new binding and releasing the service mutex. It must be nonblocking.
+	OnSwitched func(port int, fromIP, toIP netip.Addr)
 }
 
 // TestHooks are for tests only. Leave them unset in production.

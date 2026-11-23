@@ -2,6 +2,7 @@ package pinport
 
 import (
 	"maps"
+	"net/netip"
 	"sync"
 )
 
@@ -38,6 +39,10 @@ func (s *Snapshot) Replace(all []Binding) {
 		bindings[binding.Port] = s.state.assignVersion(binding)
 	}
 	s.state.bindings = bindings
+	clear(s.state.ipCounts)
+	for _, binding := range bindings {
+		s.state.addOccupiedIP(binding)
+	}
 }
 
 // ValidateHandoff checks the binding and runs check under the same lock used
@@ -82,6 +87,7 @@ func (s *Snapshot) Publish(fn func(pub Publisher) error) error {
 
 	staged := snapshotState{
 		bindings:    maps.Clone(s.state.bindings),
+		ipCounts:    maps.Clone(s.state.ipCounts),
 		lastVersion: s.state.lastVersion,
 	}
 	if err := fn(&staged); err != nil {
@@ -93,6 +99,7 @@ func (s *Snapshot) Publish(fn func(pub Publisher) error) error {
 
 type snapshotState struct {
 	bindings    map[int]Binding
+	ipCounts    map[netip.Addr]int
 	lastVersion uint64
 }
 
@@ -111,7 +118,9 @@ func (s *snapshotState) Put(b Binding) {
 	if s.bindings == nil {
 		s.bindings = make(map[int]Binding)
 	}
+	s.removeOccupiedIP(s.bindings[b.Port])
 	s.bindings[b.Port] = s.assignVersion(b)
+	s.addOccupiedIP(b)
 }
 
 func (s *snapshotState) SetPreferred(port int, id string, version uint64, hash string) bool {
@@ -125,5 +134,6 @@ func (s *snapshotState) SetPreferred(port int, id string, version uint64, hash s
 }
 
 func (s *snapshotState) Remove(port int) {
+	s.removeOccupiedIP(s.bindings[port])
 	delete(s.bindings, port)
 }
