@@ -8,10 +8,12 @@ import {
   LogOut,
   Logs,
   Network,
+  Pin,
   Regex,
   Rss,
   Server,
   Settings,
+  SlidersHorizontal,
 } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -35,6 +37,8 @@ const navItems: NavItem[] = [
   { label: "订阅管理", path: "/subscriptions", icon: Rss },
   { label: "节点池", path: "/nodes", icon: Network },
   { label: "IP 质量", path: "/ip-quality", icon: ListChecks },
+  { label: "固定端口", path: "/pinned-ports", icon: Pin },
+  { label: "扩展设置", path: "/ext-settings", icon: SlidersHorizontal },
   { label: "接入点", path: "/endpoints", icon: Cable },
   { label: "请求头规则", path: "/rules", icon: Regex },
   { label: "请求日志", path: "/request-logs", icon: Logs },

@@ -9,7 +9,7 @@ export const EXT_SETTINGS_ZH_TO_EN = {
   "导出": "Export",
   "公开主机名或 IP": "Public hostname or IP",
   "用于固定端口连接信息的导出。请填写不带端口的主机名或 IP 地址。": "Used in pinned-port connection exports. Enter a hostname or IP address without a port.",
-  "固定端口": "Pinned ports",
+  "固定端口配置": "Pinned ports",
   "起始端口": "Start port",
   "结束端口": "End port",
   "从公共池排除已绑定的 IP": "Exclude pinned IPs from shared pools",
@@ -17,7 +17,7 @@ export const EXT_SETTINGS_ZH_TO_EN = {
   "每个端口所用节点的出口探测间隔，可填 10s 至 24h。": "How often to probe the egress of nodes used by pinned ports. Enter 10s to 24h.",
   "客户端白名单": "Client allowlist",
   "每行填写一个 IP 地址或 CIDR 网段。留空则不限制来源 IP。": "Enter one IP address or CIDR block per line. Leave blank to allow any source IP.",
-  "IP 质量": "IP quality",
+  "IP 质量检测": "IP quality",
   "并发工作数": "Workers",
   "对账间隔": "Reconcile interval",
   "数据源": "Data sources",
@@ -78,15 +78,7 @@ const ERROR_LABELS = new Map<string, SettingsKey>([
   ["invalid duration", "请输入有效的时长，例如 1.5s 或 1h30m。"],
 ]);
 
-// Use the app's locale with feature-local strings until the route is integrated.
-export function settingsTranslator(isEnglish: boolean) {
-  return (key: SettingsKey, params: Record<string, string | number> = {}) => {
-    const text = isEnglish ? EXT_SETTINGS_ZH_TO_EN[key] : key;
-    return text.replace(/{{(\w+)}}/g, (placeholder, name: string) => String(params[name] ?? placeholder));
-  };
-}
-
-export function translateFieldMessage(t: ReturnType<typeof settingsTranslator>, message: string) {
+export function translateFieldMessage(t: (key: SettingsKey) => string, message: string) {
   const key = ERROR_LABELS.get(message);
   return key ? t(key) : message;
 }

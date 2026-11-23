@@ -193,8 +193,8 @@ export function PinnedPortDrawer({ id, focusRecommendations, onClose, onDelete, 
                     ["备注", view.label],
                     ["健康节点数", view.healthyNodes],
                     ["当前连接数", view.activeConnections],
-                    ["上传流量", view.bytesUp],
-                    ["下载流量", view.bytesDown],
+                    ["上传字节数", view.bytesUp],
+                    ["下载字节数", view.bytesDown],
                     ["首选节点哈希", view.preferredNodeHash],
                     ["监听错误", view.listenError],
                     ["创建时间", view.createdAt],
@@ -243,7 +243,7 @@ export function PinnedPortDrawer({ id, focusRecommendations, onClose, onDelete, 
                     disabled={change.isPending}
                     onClick={() => patch({ field: "enabled", value: !detail.enabled })}
                   >
-                    {t(detail.enabled ? "停用" : "启用")}
+                    {t(detail.enabled ? "停用" : "启用端口")}
                   </Button>
                   <Button size="sm" variant="danger" disabled={change.isPending} onClick={() => onDelete(detail.port)}>
                     {t("删除固定端口")}
