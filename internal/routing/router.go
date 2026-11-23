@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Resinat/Resin/internal/model"
@@ -26,14 +27,18 @@ type PoolAccessor interface {
 	RangePlatforms(fn func(*platform.Platform) bool)
 }
 
+// AllocationFilter reports whether a node and egress IP may receive a new allocation.
+type AllocationFilter func(hash node.Hash, egressIP netip.Addr) bool
+
 // Router handles route selection and lease management.
 type Router struct {
-	pool            PoolAccessor
-	states          *xsync.Map[string, *PlatformRoutingState]
-	authorities     func() []string
-	p2cWindow       func() time.Duration
-	onLeaseEvent    LeaseEventFunc
-	nodeTagResolver func(node.Hash) string
+	pool             PoolAccessor
+	states           *xsync.Map[string, *PlatformRoutingState]
+	authorities      func() []string
+	p2cWindow        func() time.Duration
+	onLeaseEvent     LeaseEventFunc
+	nodeTagResolver  func(node.Hash) string
+	allocationFilter atomic.Pointer[AllocationFilter]
 }
 
 type RouterConfig struct {
@@ -56,6 +61,18 @@ func NewRouter(cfg RouterConfig) *Router {
 		onLeaseEvent:    cfg.OnLeaseEvent,
 		nodeTagResolver: cfg.NodeTagResolver,
 	}
+}
+
+// SetNewAllocationFilter swaps the filter for new allocations. Nil clears it.
+func (r *Router) SetNewAllocationFilter(fn AllocationFilter) AllocationFilter {
+	var next *AllocationFilter
+	if fn != nil {
+		next = &fn
+	}
+	if previous := r.allocationFilter.Swap(next); previous != nil {
+		return *previous
+	}
+	return nil
 }
 
 type RouteResult struct {
@@ -135,14 +152,14 @@ func (r *Router) routeRandom(
 	state *PlatformRoutingState,
 	targetDomain string,
 ) (RouteResult, error) {
-	h, entry, version, err := r.selectLiveRandomRoute(plat, state.IPLoadStats, targetDomain)
+	h, _, ip, version, err := r.selectLiveRandomRoute(plat, state.IPLoadStats, targetDomain)
 	if err != nil {
 		return RouteResult{}, err
 	}
 	return RouteResult{
 		NodeVersion:  version,
 		NodeHash:     h,
-		EgressIP:     entry.GetEgressIP(),
+		EgressIP:     ip,
 		LeaseCreated: false,
 	}, nil
 }
@@ -335,7 +352,7 @@ func (r *Router) createLease(
 	now time.Time,
 	nowNs int64,
 ) (Lease, RouteResult, error) {
-	h, entry, version, err := r.selectLiveRandomRoute(plat, state.IPLoadStats, targetDomain)
+	h, _, ip, version, err := r.selectLiveRandomRoute(plat, state.IPLoadStats, targetDomain)
 	if err != nil {
 		return Lease{}, RouteResult{}, err
 	}
@@ -346,7 +363,7 @@ func (r *Router) createLease(
 
 	lease := Lease{
 		NodeHash:       h,
-		EgressIP:       entry.GetEgressIP(),
+		EgressIP:       ip,
 		CreatedAtNs:    nowNs,
 		ExpiryNs:       now.Add(time.Duration(ttl)).UnixNano(),
 		LastAccessedNs: nowNs,
@@ -410,27 +427,88 @@ func (r *Router) selectLiveRandomRoute(
 	plat *platform.Platform,
 	stats *IPLoadStats,
 	targetDomain string,
-) (node.Hash, *node.NodeEntry, uint64, error) {
+) (node.Hash, *node.NodeEntry, netip.Addr, uint64, error) {
+	filter := r.allocationFilter.Load()
 	var lastMissing node.Hash
 	for i := 0; i < livePickAttempts; i++ {
 		h, err := randomRoute(plat, stats, r.pool, targetDomain, r.authorities(), r.p2cWindow())
 		if err != nil {
-			return node.Zero, nil, 0, err
+			if filter == nil {
+				return node.Zero, nil, netip.Addr{}, 0, err
+			}
+			continue
 		}
 		entry, ok := r.pool.GetEntry(h)
-		if ok {
-			version := entry.RoutingVersion()
-			if entry.IsHealthy() {
-				return h, entry, version, nil
-			}
-
-		}
 		lastMissing = h
+		if !ok {
+			continue
+		}
+		version := entry.RoutingVersion()
+		if !entry.IsHealthy() {
+			continue
+		}
+
+		ip := entry.GetEgressIP()
+		if filter == nil {
+			return h, entry, ip, version, nil
+		}
+		if (*filter)(h, ip) {
+			// The callback may have changed the pool.
+			if entry, version, ok := r.liveAllocationEntry(h); ok {
+				return h, entry, ip, version, nil
+			}
+		}
+	}
+	if filter != nil {
+		return r.selectFilteredFallback(plat, stats, targetDomain, *filter)
 	}
 	if lastMissing != node.Zero {
-		return node.Zero, nil, 0, fmt.Errorf("%w: selected node %s no longer in pool", ErrNoAvailableNodes, lastMissing.Hex())
+		return node.Zero, nil, netip.Addr{}, 0, fmt.Errorf("%w: selected node %s no longer in pool", ErrNoAvailableNodes, lastMissing.Hex())
 	}
-	return node.Zero, nil, 0, ErrNoAvailableNodes
+	return node.Zero, nil, netip.Addr{}, 0, ErrNoAvailableNodes
+}
+
+func (r *Router) selectFilteredFallback(
+	plat *platform.Platform,
+	stats *IPLoadStats,
+	targetDomain string,
+	filter AllocationFilter,
+) (node.Hash, *node.NodeEntry, netip.Addr, uint64, error) {
+	view := plat.View()
+	ips := make(map[node.Hash]netip.Addr, view.Size())
+	view.Range(func(h node.Hash) bool {
+		if entry, ok := r.pool.GetEntry(h); ok {
+			ips[h] = entry.GetEgressIP()
+		}
+		return true
+	})
+
+	// Call the filter after Range has released the view's shard locks.
+	allowed := make([]node.Hash, 0, len(ips))
+	for h, ip := range ips {
+		if filter(h, ip) {
+			allowed = append(allowed, h)
+		}
+	}
+	for len(allowed) > 0 {
+		i := pickAllocationCandidate(allowed, ips, plat, stats, r.pool, targetDomain, r.authorities(), r.p2cWindow())
+		h := allowed[i]
+		if entry, version, ok := r.liveAllocationEntry(h); ok {
+			return h, entry, ips[h], version, nil
+		}
+		allowed[i] = allowed[len(allowed)-1]
+		allowed = allowed[:len(allowed)-1]
+	}
+	return node.Zero, nil, netip.Addr{}, 0, ErrNoAvailableNodes
+}
+
+func (r *Router) liveAllocationEntry(h node.Hash) (*node.NodeEntry, uint64, bool) {
+	entry, ok := r.pool.GetEntry(h)
+	if !ok {
+		return nil, 0, false
+	}
+	version := entry.RoutingVersion()
+	return entry, version, entry.IsHealthy()
 }
 
 func chooseSameIPRotationCandidate(

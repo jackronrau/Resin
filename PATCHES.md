@@ -29,5 +29,10 @@ known conflict points.
 | `webui/src/features/nodes/types.ts` | `NodeSortBy`, `NodeSummary`, `NodeListQuery` | expose quality sort, response, and query types | R3 |
 | `webui/src/app/routes.tsx` | `AppRoutes` | register the IP quality page route | R3 |
 | `webui/src/components/AppShell.tsx` | `navItems` | link to the IP quality page from the side menu | R3 |
+| `internal/routing/router.go` | `SetNewAllocationFilter`, `selectLiveRandomRoute` | filter new allocations and carry the checked egress IP into route results and leases | R4b |
+| `internal/routing/random.go` | P2C candidate selection | reuse allocation scoring over the allowed fallback candidates | R4b |
+| `internal/routing/alloc_filter_test.go` | allocation filter tests | cover new allocations, lease continuity, and fallback validation | R4b |
+| `internal/probe/manager.go` | `SetEgressIntervalHint`, `scanEgress` | let a per-node hint shorten the egress probe interval | R4b |
+| `internal/probe/egress_hint_test.go` | egress interval hint tests | verify shorter hints apply and longer or invalid hints leave due times unchanged | R4b |
 
 Upstream base: v1.4.1 (`8e9f74e`).

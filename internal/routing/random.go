@@ -3,6 +3,7 @@ package routing
 import (
 	"errors"
 	"math/rand/v2"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -76,19 +77,61 @@ func randomRoute(
 		}
 	}
 
-	// Determine effective latency for comparison.
-	lat1, lat2 := compareLatencies(h1, h2, pool, targetDomain, authorities, p2cWindow)
-
-	// Calculate scores.
-	s1 := calculateScore(h1, lat1, plat, stats, pool)
-	s2 := calculateScore(h2, lat2, plat, stats, pool)
-
-	// Lower score is better.
-	selected := h2 // favor h2 on tie
-	if s1 < s2 {
-		selected = h1
+	egressIP := func(h node.Hash) netip.Addr {
+		if entry, ok := pool.GetEntry(h); ok {
+			return entry.GetEgressIP()
+		}
+		return netip.Addr{}
 	}
-	return selected, nil
+	if preferFirstRouteCandidate(h1, h2, plat, stats, pool, targetDomain, authorities, p2cWindow, egressIP) {
+		return h1, nil
+	}
+	return h2, nil
+}
+
+// pickAllocationCandidate selects an index from the nonempty set of allowed hashes.
+func pickAllocationCandidate(
+	allowed []node.Hash,
+	ips map[node.Hash]netip.Addr,
+	plat *platform.Platform,
+	stats *IPLoadStats,
+	pool PoolAccessor,
+	targetDomain string,
+	authorities []string,
+	p2cWindow time.Duration,
+) int {
+	if len(allowed) == 1 {
+		return 0
+	}
+	rng := randomRouteRNGPool.Get().(*rand.Rand)
+	defer randomRouteRNGPool.Put(rng)
+
+	i := rng.IntN(len(allowed))
+	j := rng.IntN(len(allowed) - 1)
+	if j >= i {
+		j++
+	}
+	egressIP := func(h node.Hash) netip.Addr { return ips[h] }
+	if preferFirstRouteCandidate(allowed[i], allowed[j], plat, stats, pool, targetDomain, authorities, p2cWindow, egressIP) {
+		return i
+	}
+	return j
+}
+
+func preferFirstRouteCandidate(
+	h1, h2 node.Hash,
+	plat *platform.Platform,
+	stats *IPLoadStats,
+	pool PoolAccessor,
+	targetDomain string,
+	authorities []string,
+	p2cWindow time.Duration,
+	egressIP func(node.Hash) netip.Addr,
+) bool {
+	lat1, lat2 := compareLatencies(h1, h2, pool, targetDomain, authorities, p2cWindow)
+	s1 := calculateScore(egressIP(h1), lat1, plat, stats)
+	s2 := calculateScore(egressIP(h2), lat2, plat, stats)
+	return s1 < s2
 }
 
 // compareLatencies determines the latency values for h1 and h2.
@@ -136,24 +179,14 @@ func isRecent(t time.Time, now time.Time, window time.Duration) bool {
 // calculateScore computes the score for a node based on platform allocation policy.
 // Lower is better.
 func calculateScore(
-	h node.Hash,
+	ip netip.Addr,
 	latency time.Duration,
 	plat *platform.Platform,
 	stats *IPLoadStats,
-	pool PoolAccessor,
 ) float64 {
-	entry, _ := pool.GetEntry(h)
-	// If entry is nil (race), treat as high load/latency?
-	// But we hold ref via pool, only deletion removes it.
-	// Assuming existence since we just picked it from view.
-
-	// Lease count from stats.
 	var leaseCount int64
-	if entry != nil {
-		ip := entry.GetEgressIP()
-		if ip.IsValid() {
-			leaseCount = stats.Get(ip)
-		}
+	if ip.IsValid() {
+		leaseCount = stats.Get(ip)
 	}
 
 	// If latency is 0 (empty/incompatible), score = LeaseCount strictly.
