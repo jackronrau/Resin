@@ -11,30 +11,32 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Resinat/Resin/internal/ext/pinport"
 )
 
-// FakeNodeSource treats its nodes as healthy and keeps them in source order.
+// FakeNodeSource keeps nodes in source order and treats them as healthy by default.
 type FakeNodeSource struct {
 	// AfterCandidates runs after a candidate list has been captured. Set it
 	// before using the source.
 	AfterCandidates func()
 
-	mu    sync.RWMutex
-	nodes []pinport.Node
+	mu        sync.RWMutex
+	nodes     []pinport.Node
+	unhealthy map[string]bool
 }
 
 func NewFakeNodeSource(nodes ...pinport.Node) *FakeNodeSource {
-	return &FakeNodeSource{nodes: slices.Clone(nodes)}
+	return &FakeNodeSource{nodes: slices.Clone(nodes), unhealthy: make(map[string]bool)}
 }
 
 func (s *FakeNodeSource) HealthyNodesByIP(ip netip.Addr) []pinport.Node {
 	s.mu.RLock()
 	var candidates []pinport.Node
 	for _, node := range s.nodes {
-		if node.EgressIP == ip {
+		if node.EgressIP == ip && !s.unhealthy[node.Hash] {
 			candidates = append(candidates, node)
 		}
 	}
@@ -78,6 +80,13 @@ func (s *FakeNodeSource) SetEgressIP(hash string, ip netip.Addr) {
 			return
 		}
 	}
+}
+
+// MarkUnhealthy removes a node from candidate lists while keeping it in Lookup.
+func (s *FakeNodeSource) MarkUnhealthy(hash string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unhealthy[hash] = true
 }
 
 // ChangeIPOnDial creates a DialBehavior.OnStart hook for an IP change in flight.
@@ -201,8 +210,13 @@ func (f *FakeFeedback) Reports() []Report {
 // FakeUpstream writes "<hash> <egress IP>\n" for each connection and signals
 // Closed when it observes the remote connection close.
 type FakeUpstream struct {
-	Address string
-	Closed  <-chan struct{}
+	Address  string
+	Closed   <-chan struct{}
+	accepted atomic.Uint64
+}
+
+func (u *FakeUpstream) AcceptedCount() uint64 {
+	return u.accepted.Load()
 }
 
 func NewFakeUpstream(t testing.TB, node pinport.Node) *FakeUpstream {
@@ -213,6 +227,7 @@ func NewFakeUpstream(t testing.TB, node pinport.Node) *FakeUpstream {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	closed := make(chan struct{}, 1)
+	upstream := &FakeUpstream{Address: listener.Addr().String(), Closed: closed}
 	var workers sync.WaitGroup
 	workers.Go(func() {
 		for {
@@ -220,6 +235,7 @@ func NewFakeUpstream(t testing.TB, node pinport.Node) *FakeUpstream {
 			if err != nil {
 				return
 			}
+			upstream.accepted.Add(1)
 			workers.Go(func() {
 				defer conn.Close()
 				stop := context.AfterFunc(ctx, func() { conn.Close() })
@@ -239,5 +255,5 @@ func NewFakeUpstream(t testing.TB, node pinport.Node) *FakeUpstream {
 		listener.Close()
 		workers.Wait()
 	})
-	return &FakeUpstream{Address: listener.Addr().String(), Closed: closed}
+	return upstream
 }
