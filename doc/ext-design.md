@@ -177,6 +177,10 @@
 - `pinport_egress_probe_interval`（默认 5m）
 - `pinport_client_allowlist`（CIDR 列表，空=不限制）
 - `ipquality_workers`（默认 4）、`ipquality_service_url`（默认 `https://ipc.dokit.lol`）、`ipquality_service_timeout`（默认 30s）；R7 删除各数据源启用开关与限速
+- `ipquality_failed_retry_interval`（默认 15m，允许 1m–24h，含边界，支持热更新）
+
+R7b 中，周期 reconcile 仅在 `failed` 记录距 `checked_at` 已达到重试间隔，且最近一次 `/health` 检查未显示服务不健康时重新入队。手动重测仍可直接触发，启动扫描仍仅将没有质量记录的出口 IP 入队。
+
 API：`GET/PATCH /api/v1/ext/config`。
 
 ---

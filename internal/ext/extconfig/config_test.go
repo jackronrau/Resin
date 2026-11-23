@@ -29,6 +29,38 @@ func TestDefaultJSONGolden(t *testing.T) {
 
 }
 
+func TestFailedRetryInterval(t *testing.T) {
+	if got := Default().IPQualityFailedRetryInterval.Std(); got != 15*time.Minute {
+		t.Fatalf("default failed retry interval = %s, want 15m", got)
+	}
+	for _, tc := range []struct {
+		interval time.Duration
+		valid    bool
+	}{
+		{59 * time.Second, false},
+		{time.Minute, true},
+		{24 * time.Hour, true},
+		{24*time.Hour + time.Nanosecond, false},
+	} {
+		t.Run(tc.interval.String(), func(t *testing.T) {
+			cfg := Default()
+			cfg.IPQualityFailedRetryInterval = config.Duration(tc.interval)
+			err := Validate(cfg)
+			if tc.valid {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want := ValidationError{Field: "ipquality_failed_retry_interval", Message: "must be between 1m and 24h"}
+			var validation *ValidationError
+			if !errors.As(err, &validation) || *validation != want {
+				t.Fatalf("error = %v, want %v", err, &want)
+			}
+		})
+	}
+}
+
 func TestValidate(t *testing.T) {
 	for _, host := range []string{"", "localhost", "proxy-1.example.com.", "192.0.2.1", "2001:db8::1"} {
 		t.Run("valid host "+host, func(t *testing.T) {

@@ -47,6 +47,9 @@ func TestExtConfigGetDefaults(t *testing.T) {
 	srv, _, _ := newConfigTestServer(t, defaultBodyLimit)
 	rec := request(srv, http.MethodGet, configPath, "tok", "")
 	requireConfigResponse(t, rec, extconfig.Default())
+	if !strings.Contains(rec.Body.String(), `"ipquality_failed_retry_interval":"15m0s"`) {
+		t.Errorf("config JSON = %s, want failed retry interval 15m0s", rec.Body)
+	}
 }
 
 func TestExtConfigPatchValid(t *testing.T) {
@@ -65,6 +68,20 @@ func TestExtConfigPatchValid(t *testing.T) {
 	requireSnapshot(t, newTestManager(t, db), want)
 }
 
+func TestExtConfigPatchFailedRetryInterval(t *testing.T) {
+	srv, _, _ := newConfigTestServer(t, defaultBodyLimit)
+	want := extconfig.Default()
+	want.IPQualityFailedRetryInterval = config.Duration(30 * time.Minute)
+
+	rec := request(srv, http.MethodPatch, configPath, "tok", `{"ipquality_failed_retry_interval":"30m"}`)
+	requireConfigResponse(t, rec, want)
+	rec = request(srv, http.MethodGet, configPath, "tok", "")
+	requireConfigResponse(t, rec, want)
+	if !strings.Contains(rec.Body.String(), `"ipquality_failed_retry_interval":"30m0s"`) {
+		t.Errorf("config JSON = %s, want failed retry interval 30m0s", rec.Body)
+	}
+}
+
 func TestExtConfigPatchInvalid(t *testing.T) {
 	srv, manager, db := newConfigTestServer(t, defaultBodyLimit)
 	want := manager.Snapshot()
@@ -80,6 +97,7 @@ func TestExtConfigPatchInvalid(t *testing.T) {
 		{name: "legacy source settings", body: `{"ipquality_sources":{}}`, message: "ipquality_sources: unknown field"},
 		{name: "service URL query", body: `{"ipquality_service_url":"http://example.test/?q=1"}`, message: "ipquality_service_url"},
 		{name: "service timeout too short", body: `{"ipquality_service_timeout":"999ms"}`, message: "ipquality_service_timeout"},
+		{name: "failed retry interval too short", body: `{"ipquality_failed_retry_interval":"30s"}`, message: "ipquality_failed_retry_interval: must be between 1m and 24h"},
 		{name: "scheme in public host", body: `{"public_host":"https://proxy.example"}`, message: "public_host"},
 		{name: "short probe interval", body: `{"pinport_egress_probe_interval":"1s"}`, message: "pinport_egress_probe_interval"},
 		{name: "unknown field", body: `{"ipquality_workers":6,"unknown_field":true}`, message: "unknown_field"},
