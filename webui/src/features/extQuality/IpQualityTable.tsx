@@ -42,7 +42,7 @@ export function IpQualityTable({ rows, sort, onSort, onOpen }: Props) {
             <th scope="col">{t("状态")}</th>
             {sortHeader("score", "质量分")}
             <th scope="col">{t("IP 类型")}</th>
-            <th scope="col">{t("原生 IP（近似）")}</th>
+            <th scope="col">{t("原生 IP")}</th>
             {sortHeader("country", "国家代码")}
             {sortHeader("asn", "ASN / AS 组织")}
             <th scope="col">{t("黑名单命中数")}</th>

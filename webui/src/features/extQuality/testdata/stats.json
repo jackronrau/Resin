@@ -3,9 +3,14 @@
   "in_flight": 2,
   "completed": 8,
   "status_counts": { "pending": 6, "ok": 5, "insufficient_sources": 2, "failed": 1 },
-  "sources": {
-    "scamalytics": { "enabled": false, "consecutive_failures": 3 },
-    "proxycheck": { "enabled": true, "consecutive_failures": 0 }
+  "service": {
+    "url": "https://example.test",
+    "healthy": true,
+    "last_health_at_ns": 1735689600456000000,
+    "last_health_error": null,
+    "consecutive_failures": 3,
+    "last_check_at_ns": 1735689600123000000,
+    "last_check_error": "Service unavailable"
   },
   "queue_length": 6
 }

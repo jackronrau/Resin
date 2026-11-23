@@ -9,17 +9,24 @@
   "asn": 64500,
   "as_org": "Example Broadband",
   "blacklist_hits": 0,
-  "source_count": 3,
+  "source_count": 2,
   "checked_at_ns": 1735689600123000000,
   "updated_at_ns": 1735689600456000000,
-  "risk_scores": [
-    { "source": "proxycheck", "value": 12 },
-    { "source": "scamalytics", "value": 16 },
-    { "source": "dnsbl", "value": 0 }
+  "sources": [
+    { "source": "ippure", "ok": true, "status": 200, "ms": 263, "via": "direct", "error": "" },
+    { "source": "ipsuper", "ok": false, "status": 503, "ms": 4010, "via": "socks5", "error": "unavailable" },
+    { "source": "net_coffee", "ok": true, "status": 200, "ms": 524, "via": "direct", "error": "" }
   ],
+  "check_summary": { "risk": 12, "risk_level": "low", "risk_source": "ippure", "trust": null, "verdict": "clean" },
   "raw": {
-    "scamalytics": { "score": 16, "risk": "low" },
-    "proxycheck": { "192.0.2.10": { "risk": 12, "type": "Residential" } },
-    "dnsbl": { "hits": 0 }
+    "ok": true,
+    "complete": false,
+    "requested": "192.0.2.10",
+    "summary": { "risk": 12, "risk_level": "low", "risk_source": "ippure", "trust": null, "verdict": "clean" },
+    "sources": {
+      "ippure": { "ok": true, "status": 200, "ms": 263, "via": "direct", "error": null, "data": { "risk": 12 } },
+      "ipsuper": { "ok": false, "status": 503, "ms": 4010, "via": "socks5", "error": "unavailable", "data": null },
+      "net_coffee": { "ok": true, "status": 200, "ms": 524, "via": "direct", "error": null, "data": { "native": true } }
+    }
   }
 }

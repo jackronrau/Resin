@@ -20,21 +20,45 @@ export type IpQualitySummary = {
   updated_at_ns: number;
 };
 
-export type QualityRiskScore = { source: string; value: number };
+type QualitySourceStatus = {
+  source: string;
+  ok: boolean;
+  status: number;
+  ms: number;
+  via: string;
+  error: string;
+};
+
+type QualityCheckSummary = {
+  risk: number | null;
+  risk_level: string | null;
+  risk_source: string | null;
+  trust: number | null;
+  verdict: string | null;
+};
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 export type IpQualityDetail = IpQualitySummary & {
-  risk_scores: QualityRiskScore[] | null;
-  raw: Record<string, JsonValue> | null;
+  sources: QualitySourceStatus[] | null;
+  check_summary: QualityCheckSummary | null;
+  raw: JsonValue;
 };
 
 export type IpQualityStats = {
   queue: { high: number; healthy: number; other: number };
   in_flight: number;
   completed: number;
-  status_counts: Record<QualityStatus, number>;
-  sources: Record<string, { enabled: boolean; consecutive_failures: number }>;
+  status_counts: Partial<Record<QualityStatus, number>>;
+  service: {
+    url: string;
+    healthy: boolean | null;
+    last_health_at_ns: number;
+    last_health_error: string | null;
+    consecutive_failures: number;
+    last_check_at_ns: number;
+    last_check_error: string | null;
+  };
   queue_length: number;
 };
 

@@ -193,11 +193,11 @@ function PinnedPortCreateDialog({
                 <Input name="min_score" type="number" min={0} max={100} />
               </label>
               <label className="field-group">
-                <span className="field-label">{t("原生 IP（近似）")}</span>
+                <span className="field-label">{t("原生 IP")}</span>
                 <Select name="native">
                   <option value="">{t("无限制")}</option>
-                  <option value="true">{t("近似原生")}</option>
-                  <option value="false">{t("近似非原生")}</option>
+                  <option value="true">{t("原生")}</option>
+                  <option value="false">{t("非原生")}</option>
                 </Select>
               </label>
               <label className="field-group">

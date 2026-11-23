@@ -23,7 +23,7 @@ test("maps a quality list and retains its pagination", () => {
     usageKey: "家宽",
     usageDisputed: true,
     usageDisputedKey: "IP 类型有争议",
-    nativeKey: "近似原生",
+    nativeKey: "原生",
     country: "US",
     asnText: "AS64500 Example Broadband",
     blacklistHits: 0,
@@ -32,7 +32,7 @@ test("maps a quality list and retains its pagination", () => {
     updatedAt: formatDateTime("2025-01-01T00:00:00.456Z"),
   });
   expect(page.items[1]).toMatchObject({ usageKey: "未知", nativeKey: "未知", checkedAt: null, country: null, asnText: null });
-  expect(page.items[2]).toMatchObject({ usageKey: "机房", nativeKey: "近似非原生", country: "DE", asnText: "AS64501" });
+  expect(page.items[2]).toMatchObject({ usageKey: "机房", nativeKey: "非原生", country: "DE", asnText: "AS64501" });
 });
 
 test.each([
@@ -54,41 +54,52 @@ test("displays a measured zero and handles an absent score or ASN", () => {
   });
 });
 
-test("maps source risk rows and alphabetizes and indents raw JSON", () => {
+test("maps source diagnostics, check summary, and one indented raw JSON value", () => {
   const view = mapIpQualityDetail(detailResponse);
   expect(view).toMatchObject(mapIpQualitySummary(detailResponse));
-  expect(view.riskRows).toEqual([
-    { source: "proxycheck", value: 12 },
-    { source: "scamalytics", value: 16 },
-    { source: "dnsbl", value: 0 },
+  expect(view.sourceRows).toEqual([
+    { source: "ippure", ok: true, status: 200, latency: "263 ms", via: "direct", error: "—" },
+    { source: "ipsuper", ok: false, status: 503, latency: "4010 ms", via: "socks5", error: "unavailable" },
+    { source: "net_coffee", ok: true, status: 200, latency: "524 ms", via: "direct", error: "—" },
   ]);
-  expect(view.rawEntries).toEqual([
-    { source: "dnsbl", json: '{\n  "hits": 0\n}' },
-    { source: "proxycheck", json: '{\n  "192.0.2.10": {\n    "risk": 12,\n    "type": "Residential"\n  }\n}' },
-    { source: "scamalytics", json: '{\n  "score": 16,\n  "risk": "low"\n}' },
-  ]);
-  expect(mapIpQualityDetail({ ...detailResponse, risk_scores: null, raw: null })).toMatchObject({ riskRows: [], rawEntries: [] });
+  expect(view.checkSummary).toEqual({ risk: 12, riskLevel: "low", trust: "—", verdict: "clean" });
+  expect(view.rawJson).toBe(JSON.stringify(detail.raw, null, 2));
+  expect(mapIpQualityDetail({ ...detailResponse, raw: false }).rawJson).toBe("false");
 });
 
-test("maps queue, per-status counts, and source availability", () => {
+test("shows placeholders for absent diagnostics and preserves zero scores and latency", () => {
+  expect(mapIpQualityDetail({ ...detailResponse, sources: null, check_summary: null, raw: null })).toMatchObject({
+    sourceRows: [],
+    checkSummary: { risk: "—", riskLevel: "—", trust: "—", verdict: "—" },
+    rawJson: null,
+  });
+  const view = mapIpQualityDetail({
+    ...detailResponse,
+    sources: [{ source: "ippure", ok: false, status: 0, ms: 0, via: "", error: "timeout" }],
+    check_summary: { risk: 0, risk_level: null, risk_source: null, trust: 0, verdict: null },
+  });
+  expect(view.sourceRows).toEqual([
+    { source: "ippure", ok: false, status: "—", latency: "0 ms", via: "—", error: "timeout" },
+  ]);
+  expect(view.checkSummary).toEqual({ risk: 0, riskLevel: "—", trust: 0, verdict: "—" });
+});
+
+test("maps queue, per-status counts, and service health", () => {
   expect(mapIpQualityStats(stats)).toEqual({
     queue: { high: 1, healthy: 2, other: 3 },
     queueLength: 6,
     inFlight: 2,
     completed: 8,
     statusCounts: { pending: 6, ok: 5, insufficient_sources: 2, failed: 1 },
-    sources: [
-      { source: "proxycheck", enabled: true, consecutiveFailures: 0 },
-      { source: "scamalytics", enabled: false, consecutiveFailures: 3 },
-    ],
+    service: { healthy: true, consecutiveFailures: 3 },
   });
 });
 
 test("maps node quality fields and handles absent and null quality data", () => {
   expect((nodes.items as NodeQualityFields[]).map(mapNodeQuality)).toEqual([
-    { scoreDisplay: 75, scoreTier: "medium", usageKey: "移动网络", nativeKey: "近似非原生" },
+    { scoreDisplay: 75, scoreTier: "medium", usageKey: "移动网络", nativeKey: "非原生" },
     { scoreDisplay: "未检测", scoreTier: "unrated", usageKey: "未知", nativeKey: "未知" },
-    { scoreDisplay: 0, scoreTier: "low", usageKey: "商业网络", nativeKey: "近似原生" },
+    { scoreDisplay: 0, scoreTier: "low", usageKey: "商业网络", nativeKey: "原生" },
   ]);
   expect(mapNodeQuality({})).toEqual(mapNodeQuality({ quality_score: null, quality_usage: null, quality_native: null }));
 });

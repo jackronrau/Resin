@@ -10,9 +10,9 @@ const [sample] = sampleList.items as IpQualitySummary[];
 
 it("joins known usage and native labels for both quality mappers", () => {
   expect(usageNativeText(t, mapIpQualitySummary({ ...sample, usage: "residential", is_native: true })))
-    .toBe("Residential · Approximate Native");
+    .toBe("Residential · Native");
   expect(usageNativeText(t, mapNodeQuality({ quality_usage: "hosting", quality_native: false })))
-    .toBe("Hosting · Approximate Non-Native");
+    .toBe("Hosting · Non-Native");
 });
 
 it("shows only usage when native is unknown", () => {
