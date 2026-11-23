@@ -1,0 +1,17 @@
+{
+  "schema": "v2",
+  "ok": true,
+  "complete": true,
+  "ip": "192.0.2.3",
+  "requested": ["ipsuper", "ippure"],
+  "summary": {
+    "risk": 12.6,
+    "risk_source": "ippure",
+    "network_type": "mobile",
+    "flags": {"datacenter": true, "mobile": null, "vpn": true}
+  },
+  "sources": {
+    "ipsuper": {"ok": false, "status": 502, "ms": 37, "via": "proxy", "error": "bad gateway", "data": null},
+    "ippure": {"ok": true, "status": 200, "ms": 19, "via": "direct", "error": null, "data": {}}
+  }
+}

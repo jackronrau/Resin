@@ -1,0 +1,10 @@
+{
+  "schema": "v2",
+  "ok": false,
+  "complete": false,
+  "ip": "192.0.2.2",
+  "requested": ["ippure"],
+  "summary": null,
+  "sources": {},
+  "error": "check unavailable"
+}
