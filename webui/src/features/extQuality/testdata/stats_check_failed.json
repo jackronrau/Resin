@@ -1,0 +1,16 @@
+{
+  "queue": { "high": 0, "healthy": 1, "other": 2 },
+  "in_flight": 1,
+  "completed": 4,
+  "status_counts": { "pending": 3, "ok": 3, "failed": 1 },
+  "service": {
+    "url": "https://checks.example.test:8443/api",
+    "healthy": true,
+    "last_health_at_ns": 1735689600456000000,
+    "last_health_error": null,
+    "consecutive_failures": 3,
+    "last_check_at_ns": 1735689605123000000,
+    "last_check_error": "Service unavailable"
+  },
+  "queue_length": 3
+}

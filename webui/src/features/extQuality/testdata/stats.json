@@ -8,9 +8,9 @@
     "healthy": true,
     "last_health_at_ns": 1735689600456000000,
     "last_health_error": null,
-    "consecutive_failures": 3,
+    "consecutive_failures": 0,
     "last_check_at_ns": 1735689600123000000,
-    "last_check_error": "Service unavailable"
+    "last_check_error": null
   },
   "queue_length": 6
 }

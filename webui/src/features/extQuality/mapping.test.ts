@@ -5,6 +5,7 @@ import detail from "./testdata/detail.json";
 import list from "./testdata/list.json";
 import nodes from "./testdata/nodes.json";
 import stats from "./testdata/stats.json";
+import failedStats from "./testdata/stats_check_failed.json";
 import type { IpQualityDetail, IpQualitySummary, NodeQualityFields, PageResponse } from "./types";
 
 const listResponse = list as PageResponse<IpQualitySummary>;
@@ -84,14 +85,67 @@ test("shows placeholders for absent diagnostics and preserves zero scores and la
   expect(view.checkSummary).toEqual({ risk: 0, riskLevel: "—", trust: 0, verdict: "—" });
 });
 
-test("maps queue, per-status counts, and service health", () => {
+test("maps the four KPIs and ordered status percentages", () => {
   expect(mapIpQualityStats(stats)).toEqual({
     queue: { high: 1, healthy: 2, other: 3 },
     queueLength: 6,
     inFlight: 2,
     completed: 8,
-    statusCounts: { pending: 6, ok: 5, insufficient_sources: 2, failed: 1 },
-    service: { healthy: true, consecutiveFailures: 3 },
+    failed: 1,
+    distribution: [
+      { status: "ok", count: 5, percent: expect.closeTo(35.714) },
+      { status: "insufficient_sources", count: 2, percent: expect.closeTo(14.286) },
+      { status: "failed", count: 1, percent: expect.closeTo(7.143) },
+      { status: "pending", count: 6, percent: expect.closeTo(42.857) },
+    ],
+    service: {
+      state: "normal",
+      hostname: "example.test",
+      lastHealthAt: formatDateTime("2025-01-01T00:00:00.456Z"),
+      consecutiveFailures: 0,
+      error: null,
+    },
+  });
+});
+
+test("uses zero percentages for an empty status distribution", () => {
+  const view = mapIpQualityStats({ ...stats, status_counts: {} });
+  expect(view.failed).toBe(0);
+  expect(view.distribution.map(({ count, percent }) => [count, percent])).toEqual([
+    [0, 0], [0, 0], [0, 0], [0, 0],
+  ]);
+});
+
+test("shows check failures even after a healthy probe and extracts only the hostname", () => {
+  expect(mapIpQualityStats(failedStats).service).toEqual({
+    state: "abnormal",
+    hostname: "checks.example.test",
+    lastHealthAt: formatDateTime("2025-01-01T00:00:00.456Z"),
+    consecutiveFailures: 3,
+    error: "Service unavailable",
+  });
+});
+
+test("shows failed health probes with the health error preferred over the check error", () => {
+  const service = {
+    ...failedStats.service,
+    healthy: false,
+    consecutive_failures: 0,
+    last_health_error: "Health probe timed out",
+  };
+  expect(mapIpQualityStats({ ...failedStats, service }).service).toMatchObject({
+    state: "abnormal",
+    consecutiveFailures: 0,
+    error: "Health probe timed out",
+  });
+});
+
+test("handles an unprobed service and an invalid service URL", () => {
+  const service = { ...stats.service, url: "invalid", healthy: null, last_health_at_ns: 0 };
+  expect(mapIpQualityStats({ ...stats, service }).service).toMatchObject({
+    state: "unknown",
+    hostname: null,
+    lastHealthAt: null,
   });
 });
 

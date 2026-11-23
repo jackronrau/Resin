@@ -1,5 +1,4 @@
 .ip-quality-page,
-.ip-quality-stats,
 .ip-quality-list {
   display: flex;
   flex-direction: column;
@@ -41,28 +40,61 @@
   text-decoration: underline;
 }
 
+.ip-quality-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.ip-quality-stats .ip-quality-stats-header {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.ip-quality-stats .ip-quality-service-status {
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ip-quality-service-status > span:first-child {
+  font-weight: 700;
+}
+
+.ip-quality-service-status > span {
+  font-weight: 500;
+}
+
 .ip-quality-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 12px;
 }
 
-.ip-quality-stats dl,
-.ip-quality-stats dd,
+.ip-quality-metrics,
+.ip-quality-metrics dd,
 .ip-quality-detail-fields,
 .ip-quality-detail-fields dd {
   margin: 0;
 }
 
 .ip-quality-metrics > div {
+  min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg);
+  overflow-wrap: anywhere;
 }
 
-.ip-quality-stats dt {
+.ip-quality-metrics dt {
   color: var(--text-muted);
+  font-size: 13px;
 }
 
 .ip-quality-metrics dd {
@@ -70,37 +102,73 @@
   font-weight: 700;
 }
 
-.ip-quality-stats-breakdown {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px 24px;
+.ip-quality-metrics small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
 }
 
-.ip-quality-stats-breakdown > section {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.ip-quality-stats-breakdown h4 {
-  margin-bottom: 6px;
-}
-
-.ip-quality-stats-breakdown dl > div {
-  display: flex;
+.ip-quality-distribution {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  padding-block: 2px;
 }
 
-.ip-quality-service {
-  flex: 1 1 36rem;
+.ip-quality-distribution-bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border);
 }
 
-.ip-quality-service-status {
+.ip-quality-distribution-bar .ip-quality-distribution-segment {
+  padding: 0;
+  border-radius: 0;
+  background: currentColor;
+}
+
+.ip-quality-distribution-legend {
   display: flex;
   flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.ip-quality-distribution-legend li {
+  display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 4px 8px;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.ip-quality-distribution-legend button {
+  min-width: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ip-quality-distribution-legend button:is(:hover, [aria-pressed="true"]) {
+  border-color: currentColor;
+}
+
+.ip-quality-distribution-legend .badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .ip-quality-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .ip-quality-drawer :is(.drawer-header, .drawer-header-actions) {

@@ -1,5 +1,6 @@
 import { buildIpQualityListParams } from "./ipQualityQuery";
 import type { IpQualityListQuery } from "./ipQualityQuery";
+import type { QualityStatus } from "./types";
 
 export type IpQualityFilters = Omit<IpQualityListQuery, "sort_by" | "sort_order" | "offset" | "limit">;
 export type IpQualitySortKey = NonNullable<IpQualityListQuery["sort_by"]>;
@@ -20,6 +21,10 @@ export function initIpQualityPageState(limit: number): IpQualityPageState {
 
 export function setFilter(state: IpQualityPageState, filters: IpQualityFilters): IpQualityPageState {
   return { ...state, filters, offset: 0 };
+}
+
+export function setStatusFilter(state: IpQualityPageState, status: QualityStatus): IpQualityPageState {
+  return setFilter(state, { ...state.filters, status });
 }
 
 export function toggleSort(state: IpQualityPageState, by: IpQualitySortKey): IpQualityPageState {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { initIpQualityPageState, setFilter, setPage, setPageSize, toListParams, toggleSort } from "./ipQualityPageState";
+import { initIpQualityPageState, setFilter, setPage, setPageSize, setStatusFilter, toListParams, toggleSort } from "./ipQualityPageState";
 
 test("applies all filters, resets offset and builds the list params", () => {
   const initial = initIpQualityPageState(20);
@@ -41,6 +41,25 @@ test("switches the sort column and reverses its order on the next click", () => 
   expect(toListParams(ascending).get("sort_by")).toBe("score");
   expect(toListParams(ascending).get("sort_order")).toBe("asc");
   expect(toListParams(toggleSort(ascending, "score")).get("sort_order")).toBe("desc");
+});
+
+test("applies a legend status, preserving other filters and returning to the first page", () => {
+  const initial = initIpQualityPageState(50);
+  const sorted = toggleSort(initial, "score");
+  const state = setPage(setFilter(sorted, { country: "us", status: "ok" }), 3);
+  const filtered = setStatusFilter(state, "failed");
+
+  expect(Object.fromEntries(toListParams(filtered))).toEqual({
+    country: "us",
+    status: "failed",
+    sort_by: "score",
+    sort_order: "asc",
+    limit: "50",
+    offset: "0",
+  });
+  expect(state.filters.status).toBe("ok");
+  expect(state.offset).toBe(150);
+  expect(setStatusFilter(setPage(filtered, 1), "failed").offset).toBe(0);
 });
 
 test("uses the current limit for the offset and resets the page when the limit changes", () => {
