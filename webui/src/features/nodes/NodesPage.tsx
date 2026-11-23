@@ -20,6 +20,7 @@ import { createNodeQualityColumns } from "../extQuality/NodeQualityColumns";
 import { NodeQualityFilters } from "../extQuality/NodeQualityFilters";
 import { applyQualityDraft, changeNodeSort, initNodeQualityState, resetNodeQualityState } from "../extQuality/nodeQualityState";
 import { NodeS5Actions, nodeS5Hint } from "../extQuality/nodeS5";
+import { NODE_TABLE_WRAP_CLASS, withNodeTableLayout } from "../extQuality/nodeTableLayout";
 import { listPlatforms } from "../platforms/api";
 import type { Platform } from "../platforms/types";
 import { listSubscriptions } from "../subscriptions/api";
@@ -849,7 +850,8 @@ export function NodesPage() {
         {nodes.length ? (
           <DataTable
             data={nodes}
-            columns={nodeColumns}
+            columns={withNodeTableLayout(nodeColumns)}
+            wrapClassName={NODE_TABLE_WRAP_CLASS}
             onRowClick={(node) => openDrawer(node.node_hash)}
             getRowId={(node) => node.node_hash}
           />

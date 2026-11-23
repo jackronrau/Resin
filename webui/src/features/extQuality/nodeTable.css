@@ -1,0 +1,43 @@
+.ext-nodes-table-wrap.data-table-wrap {
+  overflow-x: auto;
+}
+
+.ext-nodes-table-wrap .ext-nowrap,
+.ext-nodes-table-wrap .ext-nowrap .table-sort-btn,
+.ext-nodes-table-wrap .ext-nowrap .logs-cell-stack > * {
+  white-space: nowrap;
+}
+
+.ext-nodes-table-wrap td:has(> .ext-nowrap) {
+  width: 1%;
+}
+
+.ext-nodes-table-wrap .ext-nowrap .logs-cell-stack {
+  flex-direction: row;
+  align-items: baseline;
+}
+
+.ext-nodes-table-wrap .ext-nowrap .logs-cell-stack > * {
+  max-width: none;
+}
+
+.ext-nodes-table-wrap .ext-nowrap .subscriptions-row-actions {
+  flex-wrap: nowrap;
+}
+
+.ext-nodes-table-wrap .ext-node-name-cell {
+  /* Let the table size this column independently of the length of either line. */
+  contain: inline-size;
+  min-width: 12rem;
+}
+
+.ext-nodes-table-wrap .ext-node-name-cell .nodes-tag-cell {
+  display: flex;
+}
+
+.ext-nodes-table-wrap .ext-node-name-cell .nodes-tag-cell > * {
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

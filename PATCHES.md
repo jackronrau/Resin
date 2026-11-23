@@ -51,5 +51,6 @@ known conflict points.
 | `webui/src/features/nodes/types.ts` | `NodeSummary` | expose pinned port numbers on node summaries | R5b |
 | `webui/src/features/nodes/api.ts` | `normalizeNode` | default omitted or null pinned ports to an empty list | R5b |
 | `webui/src/features/nodes/NodesPage.tsx` | `NodesPage` | add SOCKS5 actions with a same-node list hint to the operations section | R5b |
+| `webui/src/features/nodes/NodesPage.tsx` | `NodesPage` | apply the extension layout to keep node table headers and short values on one line | R8 |
 
 Upstream base: v1.4.1 (`8e9f74e`).
