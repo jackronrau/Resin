@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Resinat/Resin/internal/ext/ipquality"
+	"github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/ext/ipquality/wiring/testsupport"
 	pinportstore "github.com/Resinat/Resin/internal/ext/pinport/store"
 	"github.com/Resinat/Resin/internal/node"
@@ -115,6 +117,44 @@ func TestWiringHotReloadAppliesConfig(t *testing.T) {
 			t.Fatalf("expected second request to time out with updated timeout: %+v", after)
 		case <-ticker.C:
 		}
+	}
+}
+
+func TestWiringHotReloadAppliesFailedRetryInterval(t *testing.T) {
+	check := make(chan string, 1)
+	serviceURL := blockingCheckService(t, check)
+	rt := newTestRuntime(t, newTestPool(nil), Options{})
+	if _, err := rt.ext.Config.Patch(fmt.Appendf(nil, `{"ipquality_service_url":%q}`, serviceURL)); err != nil {
+		t.Fatal(err)
+	}
+	rt.Start()
+	const ip = "192.0.2.1"
+	records := store.New(rt.ext.Config.StateDB())
+	if err := records.Upsert(store.Record{
+		IP: ip, Status: store.StatusFailed, CheckedAtNS: time.Now().Add(-5 * time.Minute).UnixNano(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.service.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if stats, err := rt.service.Stats(); err != nil || stats.Queue != (ipquality.QueueStats{}) || stats.InFlight != 0 {
+		t.Fatalf("reconcile before PATCH = %+v, err = %v", stats, err)
+	}
+
+	mux := http.NewServeMux()
+	rt.ext.Registry.Install(mux)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/ext/config", strings.NewReader(`{"ipquality_failed_retry_interval":"1m"}`))
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body = %s", w.Code, w.Body)
+	}
+	if err := rt.service.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if got := receive(t, check); got != ip {
+		t.Fatalf("reconcile after PATCH checked %s, want %s", got, ip)
 	}
 }
 

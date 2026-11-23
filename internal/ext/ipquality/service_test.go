@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resinat/Resin/internal/config"
+	"github.com/Resinat/Resin/internal/ext/extconfig"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/ext/ipquality/wiring/testsupport"
 	"github.com/Resinat/Resin/internal/node"
@@ -203,7 +205,7 @@ func TestCompletedRowsAreNeverAutomaticallyRechecked(t *testing.T) {
 				t.Fatalf("status = %q, want %q", record.Status, tc.status)
 			}
 			for range 3 {
-				clock.advance(t)
+				clock.advance(t, time.Minute)
 				must(t, s.OnEgressIPChanged(hash, testIP))
 				settled(t, s, 1)
 			}
@@ -247,7 +249,11 @@ func TestFailedCheckRetriesOnNextReconcile(t *testing.T) {
 		t.Fatalf("status = %s, want failed", record.Status)
 	}
 	view.put(node.Hash{1}, netip.Addr{}, false, false)
-	clock.advance(t)
+	clock.advance(t, time.Minute)
+	settled(t, s, 1)
+	clock.advance(t, 14*time.Minute)
+	settled(t, s, 1)
+	clock.advance(t, time.Minute)
 	stats = settled(t, s, 2)
 	if stats.Service.LastCheckError != nil || stats.Service.ConsecutiveFailures != 0 {
 		t.Fatalf("successful retry left check errors in stats: %+v", stats.Service)
@@ -256,6 +262,92 @@ func TestFailedCheckRetriesOnNextReconcile(t *testing.T) {
 	must(t, err)
 	if record.Status != store.StatusOK || checks.Load() != 2 {
 		t.Fatalf("after reconcile: status = %s, checks = %d", record.Status, checks.Load())
+	}
+}
+
+func TestReconcileFailedRetryResumesAfterHealthyProbe(t *testing.T) {
+	view, clock := &fakeView{}, newTestClock()
+	missingIP := netip.MustParseAddr("192.0.2.1")
+	pendingIP := netip.MustParseAddr("192.0.2.2")
+	view.put(node.Hash{1}, missingIP, true, true)
+	var healthy atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !healthy.Load() {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		io.WriteString(w, `{"ok":true}`)
+	}))
+	t.Cleanup(server.Close)
+	s, records, db := newTestService(t, view, func(opts *Options) {
+		opts.Clock = clock
+		opts.ServiceURL = server.URL
+		opts.HTTPClient = server.Client()
+	}, nil)
+	must(t, store.Migrate(db))
+	must(t, records.Upsert(store.Record{IP: pendingIP.String(), Status: store.StatusPending, CheckedAtNS: clock.Now().UnixNano()}))
+	must(t, records.Upsert(store.Record{IP: testIP.String(), Status: store.StatusFailed, CheckedAtNS: -1}))
+
+	s.probeHealth(context.Background())
+	must(t, s.Reconcile())
+	if s.queue.jobs[missingIP] == nil || s.queue.jobs[pendingIP] == nil || s.queue.jobs[testIP] != nil {
+		t.Fatalf("unhealthy reconcile queued unexpected IPs: %v", s.queue.jobs)
+	}
+
+	healthy.Store(true)
+	s.probeHealth(context.Background())
+	must(t, s.Reconcile())
+	if s.queue.jobs[testIP] == nil {
+		t.Fatal("reconcile after a healthy probe did not queue the old failure")
+	}
+}
+
+func TestApplyConfigUpdatesFailedRetryInterval(t *testing.T) {
+	clock := newTestClock()
+	s, records, db := newTestService(t, &fakeView{}, func(opts *Options) {
+		opts.Clock = clock
+		opts.FailedRetryInterval = 10 * time.Minute
+	}, nil)
+	must(t, store.Migrate(db))
+	must(t, records.Upsert(store.Record{
+		IP: testIP.String(), Status: store.StatusFailed,
+		CheckedAtNS: clock.Now().Add(-5 * time.Minute).UnixNano(),
+	}))
+	must(t, s.Reconcile())
+	if s.queue.jobs[testIP] != nil {
+		t.Fatal("reconcile queued a failure within the initial retry interval")
+	}
+
+	cfg := extconfig.Default()
+	cfg.IPQualityServiceURL = s.opts.ServiceURL
+	cfg.IPQualityFailedRetryInterval = config.Duration(time.Minute)
+	s.ApplyConfig(cfg)
+	must(t, s.Reconcile())
+	if s.queue.jobs[testIP] == nil {
+		t.Fatal("reconcile did not queue an eligible failure with the updated retry interval")
+	}
+}
+
+func TestStartupScanAndRecheckIncludeRecentFailures(t *testing.T) {
+	view, clock := &fakeView{}, newTestClock()
+	view.put(node.Hash{1}, testIP, true, true)
+	s, records, db := newTestService(t, view, func(opts *Options) { opts.Clock = clock }, nil)
+	must(t, store.Migrate(db))
+	s.serviceStats.Healthy = new(false)
+	absentIP := netip.MustParseAddr("192.0.2.1")
+	for _, ip := range []netip.Addr{testIP, absentIP} {
+		must(t, records.Upsert(store.Record{IP: ip.String(), Status: store.StatusFailed, CheckedAtNS: clock.Now().UnixNano()}))
+	}
+
+	must(t, s.Recheck(testIP))
+	if item := s.queue.jobs[testIP]; item == nil || item.priority != priorityHigh {
+		t.Fatal("manual recheck did not queue a recent failure at high priority")
+	}
+	// Clear the manual job so startup must queue both failures itself.
+	s.queue.finish(s.queue.take(), false)
+	must(t, s.StartupScan())
+	if s.queue.jobs[testIP] == nil || s.queue.jobs[absentIP] == nil {
+		t.Fatalf("startup did not queue both recent failures: %v", s.queue.jobs)
 	}
 }
 
@@ -287,16 +379,21 @@ func TestMigratedPinnedIPIsDequeuedBeforeHealthyIP(t *testing.T) {
 }
 
 type testClock struct {
+	elapsed atomic.Int64
 	tick    chan time.Time
 	waiting chan struct{}
 	stopped chan struct{}
 }
 
 func newTestClock() *testClock {
-	return &testClock{make(chan time.Time), make(chan struct{}, 1), make(chan struct{})}
+	return &testClock{
+		tick: make(chan time.Time), waiting: make(chan struct{}, 1), stopped: make(chan struct{}),
+	}
 }
 
-func (c *testClock) Now() time.Time { return time.Unix(123456789, 10) }
+func (c *testClock) Now() time.Time {
+	return time.Unix(123456789, 10).Add(time.Duration(c.elapsed.Load()))
+}
 func (c *testClock) NewTicker(d time.Duration) Ticker {
 	if d != time.Minute {
 		panic("unexpected reconciliation interval")
@@ -311,8 +408,9 @@ func (c *testClock) C() <-chan time.Time {
 	return c.tick
 }
 func (c *testClock) Stop() { close(c.stopped) }
-func (c *testClock) advance(t *testing.T) {
+func (c *testClock) advance(t *testing.T, d time.Duration) {
 	t.Helper()
+	c.elapsed.Add(int64(d))
 	select {
 	case c.tick <- c.Now():
 	case <-time.After(testTimeout):

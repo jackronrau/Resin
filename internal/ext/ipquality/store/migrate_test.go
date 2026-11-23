@@ -84,7 +84,11 @@ func TestMigrateQueuesLegacyRowsAndPreservesMetadata(t *testing.T) {
 	}
 	retry, err := s.RetryIPs()
 	if err != nil || !reflect.DeepEqual(retry, []string{ip}) {
-		t.Fatalf("retry IPs = %v, err = %v", retry, err)
+		t.Fatalf("startup retry IPs = %v, err = %v", retry, err)
+	}
+	retry, err = s.ReconcileRetryIPs(nil)
+	if err != nil || !reflect.DeepEqual(retry, []string{ip}) {
+		t.Fatalf("reconcile retry IPs = %v, err = %v", retry, err)
 	}
 }
 

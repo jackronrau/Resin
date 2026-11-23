@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	defaultWorkers           = 4
-	defaultReconcileInterval = time.Minute
+	defaultWorkers             = 4
+	defaultReconcileInterval   = time.Minute
+	defaultFailedRetryInterval = 15 * time.Minute
 )
 
 // ErrUnknownEgressIP indicates that there is no current node for the requested IP.
@@ -45,6 +46,7 @@ type RecordStore interface {
 	Has(ip string) (bool, error)
 	MissingIPs(ips []string) ([]string, error)
 	RetryIPs() ([]string, error)
+	ReconcileRetryIPs(failedBeforeNS *int64) ([]string, error)
 	Get(ip string) (*store.Record, error)
 	Upsert(store.Record) error
 	Stats() (map[string]int, error)
@@ -76,28 +78,30 @@ func (t wallTicker) C() <-chan time.Time { return t.Ticker.C }
 // Options contains the service dependencies and initial settings.
 // Store and Nodes are required. Clock defaults to wall time.
 type Options struct {
-	Store           RecordStore
-	Nodes           NodeView
-	PinnedIPChecker func(netip.Addr) bool
-	Clock           Clock
-	Workers         int
-	ServiceURL      string
-	ServiceTimeout  time.Duration
-	HTTPClient      *http.Client
+	Store               RecordStore
+	Nodes               NodeView
+	PinnedIPChecker     func(netip.Addr) bool
+	Clock               Clock
+	Workers             int
+	ServiceURL          string
+	ServiceTimeout      time.Duration
+	FailedRetryInterval time.Duration
+	HTTPClient          *http.Client
 }
 
 // Service schedules IP quality checks and owns their workers.
 type Service struct {
 	opts Options
 
-	mu           sync.Mutex
-	ready        *sync.Cond
-	queue        workQueue
-	workers      int
-	completed    uint64
-	run          *serviceRun
-	client       *checkservice.Client
-	serviceStats ServiceStats
+	mu                  sync.Mutex
+	ready               *sync.Cond
+	queue               workQueue
+	workers             int
+	completed           uint64
+	run                 *serviceRun
+	client              *checkservice.Client
+	serviceStats        ServiceStats
+	failedRetryInterval time.Duration
 }
 
 type serviceRun struct {
@@ -116,10 +120,14 @@ func New(opts Options) *Service {
 	if opts.Workers <= 0 {
 		opts.Workers = defaultWorkers
 	}
+	if opts.FailedRetryInterval == 0 {
+		opts.FailedRetryInterval = defaultFailedRetryInterval
+	}
 	s := &Service{
-		opts:    opts,
-		workers: opts.Workers,
-		queue:   workQueue{jobs: make(map[netip.Addr]*job)},
+		opts:                opts,
+		workers:             opts.Workers,
+		queue:               workQueue{jobs: make(map[netip.Addr]*job)},
+		failedRetryInterval: opts.FailedRetryInterval,
 	}
 	s.ready = sync.NewCond(&s.mu)
 	s.configureClient(opts.ServiceURL, opts.ServiceTimeout)
@@ -241,12 +249,21 @@ func (s *Service) OnEgressIPChanged(_ node.Hash, newIP netip.Addr) error {
 }
 
 // StartupScan schedules missing topology IPs and stored pending or failed IPs.
-func (s *Service) StartupScan() error { return s.scan() }
+func (s *Service) StartupScan() error { return s.scan(s.opts.Store.RetryIPs) }
 
-// Reconcile refreshes the queue from topology and storage.
-func (s *Service) Reconcile() error { return s.scan() }
+// Reconcile schedules missing and pending IPs and retries old failures when
+// the latest health probe allows it.
+func (s *Service) Reconcile() error {
+	return s.scan(func() ([]string, error) {
+		var failedBeforeNS *int64
+		if healthy := s.serviceStats.Healthy; healthy == nil || *healthy {
+			failedBeforeNS = new(s.opts.Clock.Now().Add(-s.failedRetryInterval).UnixNano())
+		}
+		return s.opts.Store.ReconcileRetryIPs(failedBeforeNS)
+	})
+}
 
-func (s *Service) scan() error {
+func (s *Service) scan(retryIPs func() ([]string, error)) error {
 	var ips []string
 	seen := make(map[netip.Addr]struct{})
 	s.opts.Nodes.RangeEgressIPs(func(ip netip.Addr) bool {
@@ -258,15 +275,15 @@ func (s *Service) scan() error {
 		return true
 	})
 
-	// Hold the queue lock across the queries so a worker cannot commit a
-	// result and release its queue entry between selection and enqueue.
+	// Hold the queue lock through selection and enqueue so a worker cannot
+	// release its queue entry between those steps.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	missing, err := s.opts.Store.MissingIPs(ips)
 	if err != nil {
 		return err
 	}
-	retry, err := s.opts.Store.RetryIPs()
+	retry, err := retryIPs()
 	if err != nil {
 		return err
 	}

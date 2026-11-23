@@ -84,6 +84,29 @@ func TestStoreCRUDAndMissingIPs(t *testing.T) {
 	assertRecord(t, s, pending)
 }
 
+func TestStoreRetryIPs(t *testing.T) {
+	db := newStateDB(t)
+	migrate(t, db, store.Migrate)
+	s := store.New(db)
+	seed(t, s,
+		store.Record{IP: "192.0.2.6", Status: store.StatusFailed, CheckedAtNS: 9},
+		store.Record{IP: "192.0.2.5", Status: store.StatusInsufficientSources, CheckedAtNS: 9},
+		store.Record{IP: "192.0.2.4", Status: store.StatusFailed, CheckedAtNS: 11},
+		store.Record{IP: "192.0.2.3", Status: store.StatusPending, CheckedAtNS: 11},
+		store.Record{IP: "192.0.2.2", Status: store.StatusFailed, CheckedAtNS: 10},
+		store.Record{IP: "192.0.2.1", Status: store.StatusOK, CheckedAtNS: 9},
+	)
+	if got, err := s.RetryIPs(); err != nil || !slices.Equal(got, []string{"192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.6"}) {
+		t.Fatalf("startup retry IPs = %v, err = %v", got, err)
+	}
+	if got, err := s.ReconcileRetryIPs(new(int64(10))); err != nil || !slices.Equal(got, []string{"192.0.2.3", "192.0.2.6"}) {
+		t.Fatalf("reconcile retry IPs with cutoff = %v, err = %v", got, err)
+	}
+	if got, err := s.ReconcileRetryIPs(nil); err != nil || !slices.Equal(got, []string{"192.0.2.3"}) {
+		t.Fatalf("reconcile retry IPs with retries disabled = %v, err = %v", got, err)
+	}
+}
+
 func TestStoreListFilters(t *testing.T) {
 	s := listFixture(t)
 	for _, tc := range []struct {
