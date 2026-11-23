@@ -256,7 +256,7 @@ func TestE2ERestartEnabledConnectsDisabledNotListening(t *testing.T) {
 }
 
 func e2eConfig() *serviceConfig {
-	return newServiceConfig(4000, 4999)
+	return newServiceConfig(servicePortStart, servicePortEnd)
 }
 
 func e2eRouting(nodes *pinporttest.FakeNodeSource, dialer *pinporttest.FakeDialer) func(*pinport.Options) {

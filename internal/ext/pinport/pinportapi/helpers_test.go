@@ -113,7 +113,9 @@ func (f fixture) mux() http.Handler {
 
 func findFreePorts(t *testing.T, count int) int {
 	t.Helper()
-	for start := 4000; start+count <= 5000; start++ {
+	// Use a range separate from the service and wiring test binaries.
+	const portStart, portEnd = 4300, 4599
+	for start := portStart; start+count-1 <= portEnd; start++ {
 		var listeners []net.Listener
 		for port := start; port < start+count; port++ {
 			listener, err := net.Listen("tcp", loopbackAddress(port))
@@ -129,7 +131,7 @@ func findFreePorts(t *testing.T, count int) int {
 			return start
 		}
 	}
-	t.Fatalf("could not find %d consecutive free loopback ports", count)
+	t.Fatalf("could not find %d consecutive free loopback ports in %d–%d", count, portStart, portEnd)
 	return 0
 }
 
