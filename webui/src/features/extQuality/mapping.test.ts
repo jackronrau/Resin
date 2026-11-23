@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 import { formatDateTime } from "../../lib/time";
-import { mapIpQualityDetail, mapIpQualityList, mapIpQualityStats, mapIpQualitySummary, mapNodeQuality } from "./mapping";
+import {
+  mapIpQualityDetail,
+  mapIpQualityList,
+  mapIpQualityStats,
+  mapIpQualitySummary,
+  mapNodeQuality,
+  SERVICE_ABNORMAL_FAILURE_THRESHOLD,
+} from "./mapping";
 import detail from "./testdata/detail.json";
 import list from "./testdata/list.json";
 import nodes from "./testdata/nodes.json";
@@ -116,9 +123,32 @@ test("uses zero percentages for an empty status distribution", () => {
   ]);
 });
 
-test("shows check failures even after a healthy probe and extracts only the hostname", () => {
-  expect(mapIpQualityStats(failedStats).service).toEqual({
-    state: "abnormal",
+test("uses 10 consecutive failures as the abnormal threshold", () => {
+  expect(SERVICE_ABNORMAL_FAILURE_THRESHOLD).toBe(10);
+});
+
+test.each([
+  [false, 0, "abnormal"],
+  [true, 0, "normal"],
+  [true, 1, "degraded"],
+  [true, 9, "degraded"],
+  [true, 10, "abnormal"],
+  [null, 0, "normal"],
+  [null, 1, "degraded"],
+  [null, 9, "degraded"],
+  [null, 10, "abnormal"],
+] as const)("maps healthy=%s and %i consecutive failures to %s", (healthy, consecutiveFailures, state) => {
+  const service = { ...stats.service, healthy, consecutive_failures: consecutiveFailures };
+  expect(mapIpQualityStats({ ...stats, service }).service).toMatchObject({
+    state,
+    consecutiveFailures,
+  });
+});
+
+test("prefers the check error over the health error and extracts only the hostname", () => {
+  const service = { ...failedStats.service, last_health_error: "Health probe timed out" };
+  expect(mapIpQualityStats({ ...failedStats, service }).service).toEqual({
+    state: "degraded",
     hostname: "checks.example.test",
     lastHealthAt: formatDateTime("2025-01-01T00:00:00.456Z"),
     consecutiveFailures: 3,
@@ -126,14 +156,13 @@ test("shows check failures even after a healthy probe and extracts only the host
   });
 });
 
-test("shows failed health probes with the health error preferred over the check error", () => {
+test("falls back to the health error when there is no check error", () => {
   const service = {
-    ...failedStats.service,
+    ...stats.service,
     healthy: false,
-    consecutive_failures: 0,
     last_health_error: "Health probe timed out",
   };
-  expect(mapIpQualityStats({ ...failedStats, service }).service).toMatchObject({
+  expect(mapIpQualityStats({ ...stats, service }).service).toMatchObject({
     state: "abnormal",
     consecutiveFailures: 0,
     error: "Health probe timed out",
@@ -143,7 +172,7 @@ test("shows failed health probes with the health error preferred over the check 
 test("handles an unprobed service and an invalid service URL", () => {
   const service = { ...stats.service, url: "invalid", healthy: null, last_health_at_ns: 0 };
   expect(mapIpQualityStats({ ...stats, service }).service).toMatchObject({
-    state: "unknown",
+    state: "normal",
     hostname: null,
     lastHealthAt: null,
   });

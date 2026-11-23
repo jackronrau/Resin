@@ -26,6 +26,7 @@ export const qualityPageZhToEn = {
   "检测来源": "Check Sources",
   "检测服务": "Check Service",
   "服务正常": "Healthy",
+  "部分失败": "Degraded",
   "服务异常": "Unhealthy",
   "上次健康检查 {{time}}": "Last health check {{time}}",
   "连续失败 {{count}} 次": "Consecutive failures: {{count}}",

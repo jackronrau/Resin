@@ -37,6 +37,7 @@ test("translates native IP wording and the check detail and service labels", () 
     "原始检测数据": "Raw Check Data",
     "检测服务": "Check Service",
     "服务正常": "Healthy",
+    "部分失败": "Degraded",
     "服务异常": "Unhealthy",
   };
   for (const [key, value] of Object.entries(labels)) {

@@ -29,6 +29,8 @@ export const statusVariants = {
 
 const distributionOrder = ["ok", "insufficient_sources", "failed", "pending"] as const;
 
+export const SERVICE_ABNORMAL_FAILURE_THRESHOLD = 10;
+
 const usageKeys = {
   mobile: "移动网络",
   hosting: "机房",
@@ -117,7 +119,8 @@ export function mapIpQualityStats(stats: IpQualityStats) {
   const counts = distributionOrder.map((status) => ({ status, count: stats.status_counts[status] ?? 0 }));
   const total = counts.reduce((sum, { count }) => sum + count, 0);
   const { service } = stats;
-  const abnormal = service.healthy === false || service.consecutive_failures > 0;
+  const consecutiveFailures = service.consecutive_failures;
+  const abnormal = service.healthy === false || consecutiveFailures >= SERVICE_ABNORMAL_FAILURE_THRESHOLD;
 
   return {
     queue: stats.queue,
@@ -130,11 +133,11 @@ export function mapIpQualityStats(stats: IpQualityStats) {
       percent: total === 0 ? 0 : (entry.count / total) * 100,
     })),
     service: {
-      state: abnormal ? "abnormal" : service.healthy === true ? "normal" : "unknown",
+      state: abnormal ? "abnormal" : consecutiveFailures >= 1 ? "degraded" : "normal",
       hostname: serviceHostname(service.url),
       lastHealthAt: formatNsTimestamp(service.last_health_at_ns),
-      consecutiveFailures: service.consecutive_failures,
-      error: service.last_health_error ?? service.last_check_error,
+      consecutiveFailures,
+      error: service.last_check_error ?? service.last_health_error,
     },
   } as const;
 }
