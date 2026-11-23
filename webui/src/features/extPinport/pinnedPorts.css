@@ -1,0 +1,77 @@
+.pinned-ports-filters,
+.pinned-ports-actions,
+.pinned-ports-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.pinned-ports-filters {
+  align-items: flex-end;
+}
+
+.pinned-ports-filters .field-group {
+  flex: 1 1 9rem;
+  max-width: 16rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary, var(--text-muted));
+}
+
+.pinned-ports-filters :is(.input, .select, .btn) {
+  height: 32px;
+  min-height: 32px;
+  padding-block: 0;
+}
+
+.pinned-ports-list {
+  min-width: 0;
+}
+
+.pinned-ports-list .list-card-header {
+  margin-bottom: 10px;
+}
+
+.pinned-ports-table tbody tr {
+  cursor: default;
+}
+
+.pinned-ports-table tbody .pinned-ports-row-down {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.pinned-ports-badges {
+  align-items: center;
+}
+
+.pinned-ports-table .pinned-ports-bytes {
+  white-space: nowrap;
+}
+
+.pinned-ports-dialog {
+  width: min(34rem, calc(100% - 36px));
+  color: var(--text);
+  background: var(--surface-strong);
+}
+
+.pinned-ports-dialog::backdrop {
+  background: rgba(15, 29, 53, 0.36);
+  backdrop-filter: blur(4px);
+}
+
+.pinned-ports-dialog fieldset {
+  min-width: 0;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pinned-ports-dialog .pinned-ports-actions {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.pinned-ports-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}

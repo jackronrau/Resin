@@ -4,7 +4,7 @@ import { QUALITY_USAGES } from "../extQuality/types";
 import { formatPinportText, formatPinportTimestamp } from "./format";
 import type { ItemsResponse, PageResponse, Pinport, PinportQuality, PinportRecommendation, PinportStatus } from "./types";
 
-const statusBadges = {
+export const PINPORT_STATUS_BADGES = {
   active: { statusVariant: "success", statusKey: "运行中" },
   degraded: { statusVariant: "warning", statusKey: "已降级" },
   down: { statusVariant: "danger", statusKey: "不可用" },
@@ -39,7 +39,7 @@ export function mapPinport(port: Pinport) {
         at: formatPinportTimestamp(at_ns),
       })),
     status: port.status,
-    ...statusBadges[port.status],
+    ...PINPORT_STATUS_BADGES[port.status],
     isDown: port.status === "down",
     healthyNodes: port.healthy_nodes,
     activeConnections: port.active_connections,
