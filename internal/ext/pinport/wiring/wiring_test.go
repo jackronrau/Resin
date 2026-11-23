@@ -13,6 +13,7 @@ import (
 
 	"github.com/Resinat/Resin/internal/ext/extconfig"
 	"github.com/Resinat/Resin/internal/ext/extstate"
+	ipqualitystore "github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/ext/pinport/store"
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/probe"
@@ -100,6 +101,9 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	if err := ipqualitystore.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
 	manager, err := extconfig.NewManager(db)
 	if err != nil {
 		t.Fatal(err)

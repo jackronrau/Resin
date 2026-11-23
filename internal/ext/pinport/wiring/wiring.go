@@ -11,8 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Resinat/Resin/internal/ext/extapi"
 	"github.com/Resinat/Resin/internal/ext/extconfig"
+	ipqualitystore "github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/ext/pinport"
+	"github.com/Resinat/Resin/internal/ext/pinport/pinportapi"
 	"github.com/Resinat/Resin/internal/ext/pinport/store"
 	"github.com/Resinat/Resin/internal/ext/pinport/topoadapter"
 	"github.com/Resinat/Resin/internal/node"
@@ -45,6 +48,8 @@ type Deps struct {
 	Token      string
 	ListenHost string
 	Logger     *log.Logger
+	Registry   *extapi.Registry
+	GeoCountry func(netip.Addr) string
 
 	afterStep func(startStep) error // Test-only failure injection.
 }
@@ -145,6 +150,18 @@ func Start(ctx context.Context, d Deps) (_ *Runtime, err error) {
 	r.restoreHint = func() { probeManager.SetEgressIntervalHint(previousHint) }
 	if err := afterStep(hintInstalled); err != nil {
 		return nil, err
+	}
+	if d.Registry != nil {
+		// The IP quality migration must already have run on d.DB.
+		// Production calls ipquality wiring.New before Start.
+		pinportapi.Register(d.Registry, pinportapi.Deps{
+			Service:    service,
+			Config:     d.Config,
+			Quality:    pinportapi.QualityFromStore(ipqualitystore.New(d.DB)),
+			Candidates: Candidates{pool: d.Pool},
+			GeoCountry: d.GeoCountry,
+			ProxyToken: func() string { return d.Token },
+		})
 	}
 	return r, nil
 }
