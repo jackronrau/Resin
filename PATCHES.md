@@ -37,5 +37,8 @@ known conflict points.
 | `cmd/resin/app_runtime.go` | `resinApp.pinport`, `buildNetworkServers`, `shutdown` | start pinned-port wiring and close it before the shared extension database | R4b |
 | `cmd/resin/pinport_wiring_test.go` | `TestResinAppPinportWiring`, `TestResinAppPinportStartupFailureReleasesListener` | verify restored listeners, authenticated CONNECT, routing exclusion, probe hints, and startup failure cleanup | R4b |
 | `cmd/resin/app_runtime.go` | `buildNetworkServers` | mount pinned-port management routes and supply the GeoIP country lookup | R4d |
+| `cmd/resin/main.go` | `main` | dispatch the `ctl` subcommand to `internal/ext/ctl` | R6 |
+| `cmd/resin/ctl.go` | `runCtl` | connect the CLI to the process streams and environment | R6 |
+| `cmd/resin/ctl_test.go` | `TestCtlMainEntry` | verify CLI dispatch and exit status through the binary entry point | R6 |
 
 Upstream base: v1.4.1 (`8e9f74e`).
