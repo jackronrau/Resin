@@ -250,6 +250,7 @@ export function ExtSettingsPage() {
                 })}
                 {textField("ipquality_workers", t("并发工作数"), { numeric: true })}
                 {textField("ipquality_reconcile_interval", t("对账间隔"))}
+                {textField("ipquality_failed_retry_interval", t("失败重试间隔"))}
               </div>
             </Card>
             <div className="detail-actions ext-settings-actions">
