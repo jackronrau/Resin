@@ -11,7 +11,8 @@ import (
 func TestCtlConfigGet(t *testing.T) {
 	const body = `{
   "ipquality_workers": 4, "ipquality_service_url": "https://check.example",
-  "ipquality_service_timeout": "30s", "metadata": { "display": { "label": "Resin" } }, "unset": null
+  "ipquality_service_timeout": "30s", "ipquality_failed_retry_interval": "15m0s",
+  "metadata": { "display": { "label": "Resin" } }, "unset": null
 }
 `
 	for _, tc := range []struct {
@@ -22,9 +23,10 @@ func TestCtlConfigGet(t *testing.T) {
 		stderr     string
 		tableLines []string
 	}{
-		{name: "table", tableLines: []string{"KEY VALUE", "ipquality_service_timeout 30s", "ipquality_service_url https://check.example", "ipquality_workers 4", `metadata {"display":{"label":"Resin"}}`, "unset -"}},
+		{name: "table", tableLines: []string{"KEY VALUE", "ipquality_failed_retry_interval 15m0s", "ipquality_service_timeout 30s", "ipquality_service_url https://check.example", "ipquality_workers 4", `metadata {"display":{"label":"Resin"}}`, "unset -"}},
 		{name: "raw", args: []string{"--json"}, stdout: body},
 		{name: "one key", args: []string{"ipquality_service_url"}, stdout: "https://check.example\n"},
+		{name: "failed retry interval", args: []string{"ipquality_failed_retry_interval"}, stdout: "15m0s\n"},
 		{name: "dotted key", args: []string{"metadata.display.label"}, stdout: "Resin\n"},
 		{name: "raw key", args: []string{"metadata", "--json"}, stdout: `{ "display": { "label": "Resin" } }`},
 		{name: "raw string key", args: []string{"--json", "ipquality_service_timeout"}, stdout: `"30s"`},

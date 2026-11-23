@@ -83,6 +83,8 @@ func TestCtlAllCommands(t *testing.T) {
 		{[]string{"config", "get", "ipquality_service_url"}, []recordedRequest{{method: http.MethodGet, path: configURL}}},
 		{[]string{"config", "set", "ipquality_service_timeout=45s"},
 			[]recordedRequest{{method: http.MethodPatch, path: configURL, body: `{"ipquality_service_timeout":"45s"}`}}},
+		{[]string{"config", "set", "ipquality_failed_retry_interval=30m"},
+			[]recordedRequest{{method: http.MethodPatch, path: configURL, body: `{"ipquality_failed_retry_interval":"30m"}`}}},
 	} {
 		t.Run(strings.Join(tc.args[:2], "/"), func(t *testing.T) {
 			args := append([]string{"--server", server.URL, "--token", token}, tc.args...)

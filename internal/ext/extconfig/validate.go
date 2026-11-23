@@ -50,6 +50,9 @@ func Validate(c *Config) error {
 	if c.IPQualityReconcileInterval.Std() <= 0 {
 		return &ValidationError{Field: "ipquality_reconcile_interval", Message: "must be greater than 0s"}
 	}
+	if interval := c.IPQualityFailedRetryInterval.Std(); interval < time.Minute || interval > 24*time.Hour {
+		return &ValidationError{Field: "ipquality_failed_retry_interval", Message: "must be between 1m and 24h"}
+	}
 	serviceURL, err := url.Parse(c.IPQualityServiceURL)
 	if err != nil || (serviceURL.Scheme != "http" && serviceURL.Scheme != "https") ||
 		serviceURL.Hostname() == "" || strings.ContainsAny(c.IPQualityServiceURL, "?#") {

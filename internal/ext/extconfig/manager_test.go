@@ -34,6 +34,7 @@ func TestManagerPersistRoundTripRemovesUnknownKeys(t *testing.T) {
 	m := newTestManager(t, db)
 	before := Default()
 	before.PinportClientAllowlist = []string{"192.0.2.0/24"}
+	before.IPQualityFailedRetryInterval = config.Duration(15 * time.Minute)
 	requireConfig(t, m.Snapshot(), before)
 
 	got, err := m.Patch([]byte(`{
@@ -46,7 +47,8 @@ func TestManagerPersistRoundTripRemovesUnknownKeys(t *testing.T) {
 		"ipquality_workers": 12,
 		"ipquality_reconcile_interval": "2m",
 		"ipquality_service_url": "https://check.example///",
-		"ipquality_service_timeout": "20s"
+		"ipquality_service_timeout": "20s",
+		"ipquality_failed_retry_interval": "30m"
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +63,9 @@ func TestManagerPersistRoundTripRemovesUnknownKeys(t *testing.T) {
 	want.IPQualityReconcileInterval = config.Duration(2 * time.Minute)
 	want.IPQualityServiceURL = "https://check.example"
 	want.IPQualityServiceTimeout = config.Duration(20 * time.Second)
+	want.IPQualityFailedRetryInterval = config.Duration(30 * time.Minute)
 	requireConfig(t, got, want)
+	requireConfig(t, m.Snapshot(), want)
 	requireConfig(t, newTestManager(t, db).Snapshot(), want)
 
 	raw, err := json.Marshal(want)
