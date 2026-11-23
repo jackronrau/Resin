@@ -1,6 +1,6 @@
 # Resin Fork 扩展设计：IP 质量检测 + 固定 IP SOCKS5 端口
 
-状态：已确认（2026-11-21）。本文是 af（agent-flow）规划与实现的唯一依据；需求拆分见第 9 节。
+状态：已确认（2026-11-21）；2026-11-23 修订：IP 质量数据源统一切换为自有检测服务 ipc.dokit.lol（第 3 节，需求 R7）。本文是 af（agent-flow）规划与实现的唯一依据；需求拆分见第 9 节。
 本 fork 长期独立维护、不回合上游；上游新功能按需 cherry-pick。所有决策以本文为准，未写明的细节按"最少改动上游核心代码"原则决定。
 
 ---
@@ -16,7 +16,7 @@
 - 服务解锁检测（ChatGPT/Netflix 等）。
 - 按质量过滤 Platform 节点池（第二期）。
 - UDP（SOCKS5 UDP ASSOCIATE）、失效通知推送、每凭证独立密码、IPv6 出口。
-- 依赖 ToolHub / IPSuper 私有接口，或逆向任何站点混淆接口。
+- 逆向任何站点混淆接口（IP 质量统一走自有检测服务 ipc.dokit.lol，见第 3 节）。
 
 ---
 
@@ -50,41 +50,35 @@
   - 手动重测：API/CLI/WebUI 触发，覆盖旧结果。
 - **永不自动重测**：IP 已有完整结果则不再检测（出口 IP 不变不重测）。
 - 队列优先级：已绑定固定端口的 IP > 健康节点的 IP > 其他。
-- 并发与限速：全局 worker 数可配置（默认 4）；每个数据源独立令牌桶限速；Scamalytics 额外低频（默认 ≤ 1 次/10s）。
+- 并发：全局 worker 数可配置（默认 4）。检测服务为自有服务，不做额外限速；服务不可用时按现有退避重试。
+- 切换到检测服务（R7）时，已有记录全部置为待检测并重新检测一次；之后仍遵守“永不自动重测”。
 
-### 3.2 请求路径
-- 检测请求**经该 IP 背后的一个健康节点发出**（免费额度按出口 IP 计，天然分摊）。
-- 复用 `internal/netutil/outbound_http.go` 的 `HTTPGetViaOutbound` 或同类出站 HTTP 能力；不要自建拨号器。
-- 自查询型接口（查询"我的 IP"）与按 IP 查询型接口均可；按 IP 查询时使用记录的出口 IP。
-- 若检测时实际出口 IP 与目标 IP 不一致（节点 IP 已变），丢弃该结果并触发一次出口探测。
+### 3.2 检测服务与请求路径（R7 起）
+- 唯一数据来源：自有检测服务，默认地址 `https://ipc.dokit.lol`（`ipquality_service_url` 可配置）。只调用 `GET /check?ip=<ip>`（ippure、ipsuper、net_coffee 三源并发，单次约 6–9 秒）；不调用 `include=risk`（更慢，且不提供 `summary.risk`）。`GET /health` 用于统计页的服务可用性。
+- 请求由 Resin 主机**直接发出**，不经节点：服务按 `ip` 参数查询，与调用方 IP 无关。超时 `ipquality_service_timeout`（默认 30s）。
+- 响应为 schema v2：顶层 `ok`、`complete`、`requested`、`summary`、`sources.<name>{ok,status,ms,via,error,data}`。样本见 `internal/ext/ipquality` 的 `testdata/`（来源：`/var/lib/eenv-agent/testdata/ipc-samples/`）。
+- 原来的七个自建数据源（proxycheck、Scamalytics、StopForumSpam、DNSBL、ip-api、ip2location、RDAP）及其配置、限速器全部删除。
 
-### 3.3 数据源（均免 key，已在 hv4 实测可用）
-| 类别 | 数据源 | 取用字段 | 备注 |
-|---|---|---|---|
-| 风险分 | proxycheck.io `https://proxycheck.io/v2/{ip}?vpn=1&asn=1&risk=1` | `risk`(0-100)、`type`、`proxy` | 免 key 约 100 次/天/IP |
-| 风险分 | Scamalytics `https://scamalytics.com/ip/{ip}` 页面解析 | 欺诈分 0-100、风险等级 | **默认开启**；页面改版即失效，解析失败只禁用该源 |
-| 风险分 | StopForumSpam `https://api.stopforumspam.org/api?ip={ip}&json` | `appears`、`frequency` → 映射分数 | |
-| 风险分 | DNSBL（Spamhaus ZEN、Barracuda、SpamCop、DroneBL 等） | 命中数 → 映射分数 | 经 DoH（复用 `internal/outbound/secure_dns.go` 能力）；不可用时自动停用该源 |
-| 类型 | ip-api `http://ip-api.com/json/{ip}?fields=status,query,countryCode,isp,org,as,asname,mobile,proxy,hosting` | `mobile`/`proxy`/`hosting` | 45 次/分钟 |
-| 类型 | proxycheck（同上） | `type` | |
-| 类型 | ip2location.io `https://api.ip2location.io/?ip={ip}` | `is_proxy`、`asn`、`as` | 免 key 1000 次/天 |
-| 原生近似 | RDAP（`https://rdap.org/ip/{ip}` 或 IANA bootstrap） | 注册国家 | 注册国家 == GeoIP 国家 → `native=true`（UI 标注"近似"） |
+### 3.3 字段映射
+| 我们的字段 | 来自 `summary` |
+|---|---|
+| score | `100 - risk`（四舍五入，夹在 0–100）；`risk` 为空时用 `trust`；两者都为空 → 状态 `insufficient_sources`、score 为空 |
+| usage | `flags.mobile=true` → mobile；否则 `network_type=datacenter` 或 `flags.datacenter=true` → hosting；否则 `network_type=residential` 或 `flags.residential=true` → residential；其他已知 `network_type` → business；都未知 → 空 |
+| usage_disputed | `flags.datacenter` 与 `flags.residential` 同时为 true，或 `network_type` 与 flags 矛盾时为 true |
+| is_native | `flags.native`（直接采用，不再标“近似”） |
+| country / asn / as_org | `country_code`（转小写）/ `asn` / `asn_org` |
+| blacklist_hits | `flags` 中 proxy、vpn、tor、abuser 为 true 的个数（全为空则空） |
+| source_count | `sources` 中 `ok=true` 的来源数 |
+| risk_scores_json | 每个来源一项：`{"source":名称,"ok":..,"ms":..,"error":..}`，另附 `summary.risk`、`risk_level`、`risk_source`、`trust`、`verdict` |
+| raw_json | 完整 `/check` 响应（截断上限 64KiB） |
 
-- 每个数据源实现统一接口（名称、类别、限速、`Query(ctx, client, ip) (Result, error)`），失败只影响自身。
-- 不使用：ipapi.is（免费版已去风险字段）、IPQS 免费页（Cloudflare 拦截）、ippure/ipsuper/ip.net.coffee（无公开 API）。
-- 数据源 URL 与解析须有基于固定样本的单元测试（`testdata/` 内的响应样本），**测试不得访问外网**。
+- `complete=false` 或部分来源失败：仍按 `summary` 出结果，失败来源记入 risk_scores_json。HTTP 失败、超时或 `ok=false` → 状态 `failed`，按退避重试。
+- 合并规则保留：新结果中为空的字段不覆盖已知值（手动重测同样适用）。
+- 旧的“至少 3 个风险源才出分”和逆距离加权规则取消。
 
-### 3.4 评分与判定（移植自 /var/lib/eenv-agent/ip_quality 脚本）
-- **综合分**（移植 `live_ip_quality.py::_official_summary_score`）：
-  1. 收集各数值风险源的风险值（0-100，越高越危险）；
-  2. 取最高的 3 个，求均值 `mean`；
-  3. 权重 `w_i = 1 / (|v_i - mean| + 1)`，`risk = Σ v_i w_i / Σ w_i`；
-  4. `score = floor(100 - risk + 0.5)`；
-  5. **有效风险源少于 3 个时不出综合分**（状态 `insufficient_sources`），不得用部分结果伪造高分。
-- 风险值映射：proxycheck `risk` 原值；Scamalytics 分数原值；StopForumSpam：`appears=0→0`，否则 `min(100, 20 + 10*log2(1+frequency))`；DNSBL：`min(100, 命中数*35)`。映射函数集中定义、可测试。
-- **IP 类型**（移植 `ip_type.py::derive_usage` 的优先级）：`mobile` > `hosting`(机房) > `residential`(家宽) > `business`(商业)；多来源投票，出现冲突时标记 `disputed=true` 并保留各来源原值。
-- **合并规则**（移植 `ip_type.merge`）：新结果中"未知(null)"字段不覆盖已知值。
-- 另提供 `score_ip` 风格扣分规则作为备选（不默认启用，可不实现）。
+### 3.4 兼容性
+- 允许破坏性更新：API 字段、扩展配置键、`ext_ip_quality` 的列含义均可调整；新增 ipquality 迁移（不改旧迁移文件）。
+- 统计接口中的“各源可用性”改为检测服务的健康状态与连续失败次数。
 
 ### 3.5 存储：`ext_ip_quality`（state.db）
 | 列 | 类型 | 说明 |
@@ -94,12 +88,12 @@
 | score | INTEGER NULL | 综合分 0-100 |
 | usage | TEXT NULL | mobile/hosting/residential/business |
 | usage_disputed | INTEGER | 0/1 |
-| is_native | INTEGER NULL | 1/0/NULL（近似） |
+| is_native | INTEGER NULL | 1/0/NULL（R7 起直接取检测服务 `flags.native`） |
 | country | TEXT NULL | ISO alpha-2 小写 |
 | asn | INTEGER NULL | |
 | as_org | TEXT NULL | |
-| blacklist_hits | INTEGER NULL | DNSBL 命中数 |
-| source_count | INTEGER | 有效风险源数量 |
+| blacklist_hits | INTEGER NULL | R7 起为风险标记（proxy/vpn/tor/abuser）命中数 |
+| source_count | INTEGER | R7 起为成功的检测服务来源数 |
 | risk_scores_json | TEXT | `[{"source":"proxycheck","value":0},...]` |
 | raw_json | TEXT | 各源原始响应（截断上限 64KiB/源） |
 | checked_at_ns | INTEGER | |
@@ -181,13 +175,13 @@
 - `pinport_exclude_from_pool`（默认 true）
 - `pinport_egress_probe_interval`（默认 5m）
 - `pinport_client_allowlist`（CIDR 列表，空=不限制）
-- `ipquality_workers`（默认 4）、各数据源启用开关与限速（Scamalytics 默认开启）
+- `ipquality_workers`（默认 4）、`ipquality_service_url`（默认 `https://ipc.dokit.lol`）、`ipquality_service_timeout`（默认 30s）；R7 删除各数据源启用开关与限速
 API：`GET/PATCH /api/v1/ext/config`。
 
 ---
 
 ## 6. WebUI
-- 节点页：增加质量列（分数徽章、类型、原生近似标记），可按分数/类型/原生/ASN/国家筛选与排序。
+- 节点页：增加质量列（分数徽章、类型、原生标记），可按分数/类型/原生/ASN/国家筛选与排序。
 - 新页面"IP 质量"：按 IP 汇总；详情抽屉展示各源分数与原始数据；手动重测按钮；队列进度。
 - 新页面"固定端口"：列表（状态、IP、国家、质量、连接数、流量）、创建/批量创建、推荐与切换、导出（选择格式、复制/下载）。
 - 新页面或分区"扩展设置"：第 5 节配置。
@@ -231,5 +225,6 @@ API：`GET/PATCH /api/v1/ext/config`。
 | R3 | IP 质量 WebUI：节点页质量列/筛选/排序、IP 质量页 | R2 | `webui/src/features/ext*`、节点页最小接入 |
 | R5 | 固定端口 WebUI 与导出界面、扩展设置页 | R4b、R4c（质量列使用 R2 数据） | `webui/src/features/ext*` |
 | R6 | `resin ctl` CLI | R2、R4b、R4c | `cmd/resin/ctl*.go`、`internal/ext/ctl` |
+| R7 | IP 质量数据源切换为自有检测服务（第 3.2–3.4 节）：删除七个自建源，新增 /check 客户端与字段映射、迁移与全量重检、配置与设置页、IP 质量页文案 | R5 | `internal/ext/ipquality/**`、`internal/ext/extconfig`、`webui/src/features/ext*`、`cmd/resin`（测试/装配如需） |
 
 R4b 与 R4c 可并行；R3 与 R5 可并行。每个需求的成功标准须可由 `scripts/af-verify.sh` 中的命令验证。
