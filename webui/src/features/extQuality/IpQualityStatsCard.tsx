@@ -10,8 +10,8 @@ export function IpQualityStatsCard({ stats, isError }: { stats?: IpQualityStats;
   const view = stats && mapIpQualityStats(stats);
 
   return (
-    <Card className="ip-quality-stats">
-      <h3>{t("检测队列")}</h3>
+    <Card className="ip-quality-stats platform-cards-container">
+      <div className="list-card-header"><h3>{t("检测队列")}</h3></div>
       {isError && <p className="callout callout-error" role="alert">{t("无法加载检测队列")}</p>}
       {!view && !isError && <p className="muted" role="status">{t("正在加载检测队列…")}</p>}
       {view && (
@@ -19,7 +19,7 @@ export function IpQualityStatsCard({ stats, isError }: { stats?: IpQualityStats;
           <dl className="ip-quality-metrics">
             <div><dt>{t("等待检测数")}</dt><dd>{view.queueLength}</dd></div>
             <div><dt>{t("检测中")}</dt><dd>{view.inFlight}</dd></div>
-            <div><dt>{t("已完成检测数")}</dt><dd>{view.completed}</dd></div>
+            <div><dt>{t("本次启动已完成")}</dt><dd>{view.completed}</dd></div>
           </dl>
           <div className="ip-quality-stats-breakdown">
             <section>
@@ -39,26 +39,17 @@ export function IpQualityStatsCard({ stats, isError }: { stats?: IpQualityStats;
               </dl>
             </section>
             {view.sources.length > 0 && (
-              <section>
+              <section className="ip-quality-sources">
                 <h4>{t("检测来源")}</h4>
-                <table className="ip-quality-sources">
-                  <thead>
-                    <tr>
-                      <th scope="col">{t("检测来源")}</th>
-                      <th scope="col">{t("状态")}</th>
-                      <th scope="col">{t("连续失败次数")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {view.sources.map(({ source, enabled, consecutiveFailures }) => (
-                      <tr key={source}>
-                        <th scope="row">{source}</th>
-                        <td><Badge variant={enabled ? "success" : "muted"}>{t(enabled ? "启用" : "已禁用")}</Badge></td>
-                        <td>{consecutiveFailures}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <ul className="ip-quality-source-list">
+                  {view.sources.map(({ source, enabled, consecutiveFailures }) => (
+                    <li key={source}>
+                      <strong>{source}</strong>
+                      <Badge variant={enabled ? "success" : "muted"}>{t(enabled ? "启用" : "已禁用")}</Badge>
+                      <span className="muted">{t("连续失败 {{count}} 次", { count: consecutiveFailures })}</span>
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
           </div>

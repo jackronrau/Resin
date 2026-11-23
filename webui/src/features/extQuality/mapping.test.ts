@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { formatDateTime } from "../../lib/time";
 import { mapIpQualityDetail, mapIpQualityList, mapIpQualityStats, mapIpQualitySummary, mapNodeQuality } from "./mapping";
 import detail from "./testdata/detail.json";
 import list from "./testdata/list.json";
@@ -27,8 +28,8 @@ test("maps a quality list and retains its pagination", () => {
     asnText: "AS64500 Example Broadband",
     blacklistHits: 0,
     sourceCount: 3,
-    checkedAt: "2025-01-01T00:00:00.123Z",
-    updatedAt: "2025-01-01T00:00:00.456Z",
+    checkedAt: formatDateTime("2025-01-01T00:00:00.123Z"),
+    updatedAt: formatDateTime("2025-01-01T00:00:00.456Z"),
   });
   expect(page.items[1]).toMatchObject({ usageKey: "未知", nativeKey: "未知", checkedAt: null, country: null, asnText: null });
   expect(page.items[2]).toMatchObject({ usageKey: "机房", nativeKey: "近似非原生", country: "DE", asnText: "AS64501" });
@@ -38,18 +39,18 @@ test.each([
   ["pending", "待检测"],
   ["insufficient_sources", "检测来源不足"],
   ["failed", "检测失败"],
-])("displays the %s label for a missing score", (status, label) => {
+])("keeps the %s status label separate from the missing score", (status, label) => {
   const summary = listResponse.items.find((item) => item.status === status)!;
   expect(summary.score).toBeNull();
-  expect(mapIpQualitySummary(summary)).toMatchObject({ scoreDisplay: label, scoreTier: "unrated" });
-  expect(mapIpQualitySummary({ ...summary, score: 0 }).scoreDisplay).toBe(label);
+  expect(mapIpQualitySummary(summary)).toMatchObject({ statusKey: label, scoreDisplay: null, scoreTier: "unrated" });
+  expect(mapIpQualitySummary({ ...summary, score: 0 }).scoreDisplay).toBeNull();
 });
 
 test("displays a measured zero and handles an absent score or ASN", () => {
   const summary = listResponse.items[0];
   expect(mapIpQualitySummary({ ...summary, score: 0 })).toMatchObject({ scoreDisplay: 0, scoreTier: "low" });
   expect(mapIpQualitySummary({ ...summary, score: null, asn: null })).toMatchObject({
-    scoreDisplay: "未知", scoreTier: "unrated", asnText: "Example Broadband",
+    scoreDisplay: null, scoreTier: "unrated", asnText: "Example Broadband",
   });
 });
 

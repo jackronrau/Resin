@@ -15,6 +15,7 @@ type Props = {
 };
 
 const scoreVariants = { high: "success", medium: "warning", low: "danger", unrated: "muted" } as const;
+const statusVariants = { ok: "success", insufficient_sources: "warning", failed: "danger", pending: "muted" } as const;
 
 export function IpQualityTable({ rows, sort, onSort, onOpen }: Props) {
   const { t } = useI18n();
@@ -58,11 +59,11 @@ export function IpQualityTable({ rows, sort, onSort, onOpen }: Props) {
                 <td>
                   <button type="button" className="ip-quality-link mono" onClick={() => onOpen(row)}>{view.ip}</button>
                 </td>
-                <td>{t(view.statusKey)}</td>
+                <td><Badge variant={statusVariants[view.status]}>{t(view.statusKey)}</Badge></td>
                 <td>
-                  <Badge variant={scoreVariants[view.scoreTier]}>
-                    {typeof view.scoreDisplay === "number" ? view.scoreDisplay : t(view.scoreDisplay)}
-                  </Badge>
+                  {view.scoreDisplay === null
+                    ? <span className="muted">—</span>
+                    : <Badge variant={scoreVariants[view.scoreTier]}>{view.scoreDisplay}</Badge>}
                 </td>
                 <td>
                   {t(view.usageKey)}

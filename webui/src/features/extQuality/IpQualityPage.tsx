@@ -132,10 +132,23 @@ export function IpQualityPage() {
 
   return (
     <section className="ip-quality-page">
-      <header className="module-header"><h2>{t("IP 质量")}</h2></header>
+      <header className="module-header">
+        <div>
+          <h2>{t("IP 质量")}</h2>
+          <p className="module-description">{t("查看出口 IP 的质量评分、类型与检测进度。")}</p>
+        </div>
+      </header>
       <IpQualityStatsCard stats={statsQuery.data} isError={statsQuery.isError} />
-      <Card>
+      <Card className="filter-card platform-list-card platform-directory-card">
         <IpQualityFilters onApply={(filters) => setListState((state) => setFilter(state, filters))} />
+      </Card>
+      <Card className="ip-quality-list platform-cards-container subscriptions-table-card">
+        <div className="list-card-header">
+          <div>
+            <h3>{t("IP 列表")}</h3>
+            <p>{t("共 {{total}} 个出口 IP", { total })}</p>
+          </div>
+        </div>
         {listQuery.isPending && <p className="muted" role="status">{t("正在加载 IP 质量记录…")}</p>}
         {listQuery.isError && <p className="callout callout-error" role="alert">{t("无法加载 IP 质量记录")}</p>}
         {listQuery.data && !rows.length && <p className="empty-box">{t("暂无 IP 质量记录")}</p>}
