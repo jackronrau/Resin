@@ -1,0 +1,63 @@
+.ext-settings-page,
+.ext-settings-form,
+.ext-settings-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+.ext-settings-page {
+  overflow-wrap: anywhere;
+}
+
+.ext-settings-fields {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.ext-settings-help {
+  font-size: 13px;
+}
+
+.ext-settings-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ext-settings-fields h4 {
+  margin-top: 16px;
+}
+
+.ext-settings-table-wrap {
+  width: 100%;
+  max-width: 100%;
+}
+
+.ext-settings-table.data-table {
+  min-width: 420px;
+  table-layout: fixed;
+}
+
+.ext-settings-table thead th:nth-child(2) {
+  width: 24%;
+}
+
+.ext-settings-table tbody th {
+  position: static;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.ext-settings-actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 768px) {
+  .ext-settings-fields .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
