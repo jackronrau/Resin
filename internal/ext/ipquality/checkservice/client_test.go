@@ -57,6 +57,72 @@ func TestClientCheckSuccess(t *testing.T) {
 	}
 }
 
+func TestClientCheckTolerantResponses(t *testing.T) {
+	tests := []struct {
+		name  string
+		ip    string
+		body  string
+		check func(*testing.T, Response, json.RawMessage)
+	}{
+		{
+			name: "source error object",
+			ip:   "1.162.12.90",
+			body: string(readSample(t, "check_error_object")),
+			check: func(t *testing.T, resp Response, raw json.RawMessage) {
+				const wantError = "UPSTREAM_INVALID_RESPONSE"
+				if source := resp.Sources["ippure"]; source.OK || source.Error != wantError {
+					t.Errorf("decoded ippure ok=%t, error=%q; want false, %q", source.OK, source.Error, wantError)
+				}
+				result := Map(resp, raw)
+				if result.Status != "ok" || result.Score == nil || *result.Score != 99 {
+					t.Errorf("mapped status=%q, score=%v; want ok, 99", result.Status, result.Score)
+				}
+				if risk, trust := result.Summary.Risk, result.Summary.Trust; risk == nil || *risk != 1 || trust == nil || *trust != 99 {
+					t.Errorf("mapped summary = %+v; want risk 1 and trust 99", result.Summary)
+				}
+				if result.Usage == nil || *result.Usage != "residential" || result.SourceCount != 2 {
+					t.Errorf("mapped usage=%v, source count=%d; want residential, 2", result.Usage, result.SourceCount)
+				}
+				index := slices.IndexFunc(result.Sources, func(source SourceStatus) bool { return source.Source == "ippure" })
+				if index == -1 || result.Sources[index].Error != wantError {
+					t.Errorf("mapped sources = %+v; want ippure error %q", result.Sources, wantError)
+				}
+			},
+		},
+		{
+			name: "wrong summary field type",
+			ip:   "8.8.8.8",
+			body: `{"ok":true,"summary":{"risk":"79"}}`,
+			check: func(t *testing.T, resp Response, _ json.RawMessage) {
+				if resp.Summary.Risk != nil {
+					t.Errorf("risk = %v; want nil", *resp.Summary.Risk)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.RequestURI() != "/check?ip="+tt.ip {
+					t.Errorf("request = %s %s; want GET /check?ip=%s", r.Method, r.URL.RequestURI(), tt.ip)
+				}
+				fmt.Fprint(w, tt.body)
+			}))
+			defer server.Close()
+
+			client := New(server.URL, time.Second, server.Client())
+			resp, raw, err := client.Check(t.Context(), netip.MustParseAddr(tt.ip))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !resp.OK || resp.Complete || string(raw) != tt.body {
+				t.Errorf("ok=%t, complete=%t, raw matches=%t; want true, false, true", resp.OK, resp.Complete, string(raw) == tt.body)
+			}
+			tt.check(t, resp, raw)
+		})
+	}
+}
+
 func TestClientCheckErrors(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -69,7 +135,11 @@ func TestClientCheckErrors(t *testing.T) {
 		{name: "redirect", status: http.StatusFound, body: `{"ok":true}`, want: "HTTP status 302"},
 		{name: "malformed JSON", status: http.StatusOK, body: `{"ok":`, want: "decode GET /check"},
 		{name: "trailing JSON", status: http.StatusOK, body: `{"ok":true} {}`, want: "decode GET /check"},
-		{name: "wrong summary type", status: http.StatusOK, body: `{"ok":true,"summary":{"risk":"79"}}`, want: "decode GET /check"},
+		{name: "top-level array", status: http.StatusOK, body: `[]`, want: "decode GET /check"},
+		{name: "top-level string", status: http.StatusOK, body: `"x"`, want: "decode GET /check"},
+		{name: "top-level null", status: http.StatusOK, body: `null`, want: "decode GET /check"},
+		{name: "wrong summary type", status: http.StatusOK, body: `{"ok":true,"summary":"x"}`, want: "decode GET /check"},
+		{name: "summary array", status: http.StatusOK, body: `{"ok":true,"summary":[1]}`, want: "decode GET /check"},
 		{name: "ok false", status: http.StatusOK, body: string(readSample(t, "check_not_ok")), wantErr: ErrNotOK},
 		{name: "ok missing", status: http.StatusOK, body: `{}`, wantErr: ErrNotOK},
 	}
