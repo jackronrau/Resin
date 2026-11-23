@@ -114,7 +114,7 @@ func (f fixture) mux() http.Handler {
 func findFreePorts(t *testing.T, count int) int {
 	t.Helper()
 	// Use a range separate from the service and wiring test binaries.
-	const portStart, portEnd = 4300, 4599
+	const portStart, portEnd = 5000, 5999
 	for start := portStart; start+count-1 <= portEnd; start++ {
 		var listeners []net.Listener
 		for port := start; port < start+count; port++ {

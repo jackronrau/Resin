@@ -28,12 +28,6 @@ import (
 
 const serviceTimeout = 3 * time.Second
 
-// The service, pinportapi, and wiring test binaries can run concurrently.
-const (
-	servicePortStart = 4000
-	servicePortEnd   = 4299
-)
-
 var (
 	serviceIP      = netip.MustParseAddr("192.0.2.10")
 	otherServiceIP = netip.MustParseAddr("192.0.2.20")
@@ -814,7 +808,7 @@ func serviceAddress(port int) string {
 
 func findServicePorts(t *testing.T, count int) int {
 	t.Helper()
-	for start := servicePortStart; start+count-1 <= servicePortEnd; start++ {
+	for start := 4000; start+count-1 <= 4999; start++ {
 		var held []net.Listener
 		for port := start; port < start+count; port++ {
 			listener, err := net.Listen("tcp", serviceAddress(port))
@@ -830,7 +824,7 @@ func findServicePorts(t *testing.T, count int) int {
 			return start
 		}
 	}
-	t.Fatalf("no %d consecutive free ports in %d–%d", count, servicePortStart, servicePortEnd)
+	t.Fatalf("no %d consecutive free ports in 4000–4999", count)
 	return 0
 }
 
