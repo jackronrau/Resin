@@ -31,7 +31,7 @@
   margin-bottom: 10px;
 }
 
-.pinned-ports-table tbody tr {
+.pinned-ports-table[data-actions-disabled] tbody tr {
   cursor: default;
 }
 
@@ -45,6 +45,52 @@
 
 .pinned-ports-table .pinned-ports-bytes {
   white-space: nowrap;
+}
+
+.pinned-port-row-actions {
+  flex-wrap: nowrap;
+}
+
+.pinned-port-drawer {
+  overscroll-behavior: contain;
+}
+
+.pinned-port-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem 1rem;
+  margin: 0;
+}
+
+.pinned-port-fields dt {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.pinned-port-fields dd {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.pinned-port-down,
+.pinned-port-sharing-hint {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.pinned-port-label-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.pinned-port-label-form .field-group {
+  flex: 1;
+  min-width: 0;
+}
+
+.pinned-port-drawer-table {
+  margin-top: 0;
 }
 
 .pinned-ports-dialog {
@@ -68,6 +114,10 @@
 .pinned-ports-dialog .pinned-ports-actions {
   justify-content: flex-end;
   margin-top: 12px;
+}
+
+.pinned-ports-dialog .callout {
+  margin-top: 0.75rem;
 }
 
 .pinned-ports-checkbox {
