@@ -3,6 +3,7 @@ package pinport
 import (
 	"maps"
 	"net/netip"
+	"slices"
 	"sync"
 )
 
@@ -28,6 +29,32 @@ func (s *Snapshot) Get(port int) (Binding, bool) {
 	defer s.mu.RUnlock()
 	binding, ok := s.state.bindings[port]
 	return binding, ok
+}
+
+// PortsByIP returns the port numbers bound to the requested IPs in ascending
+// order, including disabled bindings. IPs without bindings are omitted.
+func (s *Snapshot) PortsByIP(ips []netip.Addr) map[netip.Addr][]int {
+	ports := make(map[netip.Addr][]int)
+	if len(ips) == 0 {
+		return ports
+	}
+	wanted := make(map[netip.Addr]struct{}, len(ips))
+	for _, ip := range ips {
+		wanted[ip] = struct{}{}
+	}
+
+	s.mu.RLock()
+	for port, binding := range s.state.bindings {
+		if _, ok := wanted[binding.IP]; ok {
+			ports[binding.IP] = append(ports[binding.IP], port)
+		}
+	}
+	s.mu.RUnlock()
+
+	for _, bound := range ports {
+		slices.Sort(bound)
+	}
+	return ports
 }
 
 // Replace loads the full set of committed bindings.

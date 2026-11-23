@@ -15,12 +15,13 @@ import (
 var usageOrder = []string{"mobile", "hosting", "residential", "business"}
 
 type nodeListQuery struct {
-	sorting    api.Sorting
-	pagination api.Pagination
-	minScore   *int
-	maxScore   *int
-	usage      []string
-	native     *bool
+	sorting       api.Sorting
+	pagination    api.Pagination
+	minScore      *int
+	maxScore      *int
+	usage         []string
+	native        *bool
+	hasPinnedPort *bool
 }
 
 func parseQuery(r *http.Request) (nodeListQuery, error) {
@@ -67,6 +68,14 @@ func parseQuery(r *http.Request) (nodeListQuery, error) {
 		}
 		query.native = &native
 	}
+	if values.Has("has_pinned_port") {
+		value := values.Get("has_pinned_port")
+		if value != "true" && value != "false" {
+			return query, fmt.Errorf("has_pinned_port: must be true or false")
+		}
+		hasPinnedPort := value == "true"
+		query.hasPinnedPort = &hasPinnedPort
+	}
 	return query, nil
 }
 
@@ -81,7 +90,7 @@ func parseScore(values url.Values, key string) (*int, error) {
 	return &score, nil
 }
 
-func (q nodeListQuery) matches(s store.Summary) bool {
+func (q nodeListQuery) matches(s store.Summary, hasPinnedPort bool) bool {
 	if q.minScore != nil && (s.Score == nil || *s.Score < *q.minScore) {
 		return false
 	}
@@ -91,5 +100,8 @@ func (q nodeListQuery) matches(s store.Summary) bool {
 	if len(q.usage) > 0 && (s.Usage == nil || !slices.Contains(q.usage, *s.Usage)) {
 		return false
 	}
-	return q.native == nil || (s.Native != nil && *s.Native == *q.native)
+	if q.native != nil && (s.Native == nil || *s.Native != *q.native) {
+		return false
+	}
+	return q.hasPinnedPort == nil || *q.hasPinnedPort == hasPinnedPort
 }

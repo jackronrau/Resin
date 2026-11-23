@@ -184,6 +184,12 @@ func (s *Service) SnapshotBinding(port int) (Binding, bool) {
 	return s.snapshot.Get(port)
 }
 
+// PinnedPortsByIP returns the published port numbers for the requested IPs,
+// including disabled bindings.
+func (s *Service) PinnedPortsByIP(ips []netip.Addr) map[netip.Addr][]int {
+	return s.snapshot.PortsByIP(ips)
+}
+
 func (s *Service) List(ctx context.Context) ([]PortInfo, error) {
 	s.mu.Lock()
 	rows, err := store.List(ctx, s.opts.DB)

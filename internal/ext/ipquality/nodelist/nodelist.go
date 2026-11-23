@@ -1,8 +1,10 @@
-// Package nodelist adds IP quality summaries to the management API node list.
+// Package nodelist adds IP quality summaries and pinned ports to the management API node list.
 package nodelist
 
 import (
 	"net/http"
+	"slices"
+	"sync/atomic"
 
 	"github.com/Resinat/Resin/internal/api"
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
@@ -12,6 +14,22 @@ import (
 // QualitySource returns the summaries available for a batch of egress IPs.
 type QualitySource interface {
 	Summaries(ips []string) (map[string]store.Summary, error)
+}
+
+// PinnedPortLookup returns the bound ports for a batch of egress IPs.
+type PinnedPortLookup func(ips []string) map[string][]int
+
+var pinnedPortLookup atomic.Pointer[PinnedPortLookup]
+
+// SetPinnedPortLookup sets the lookup for node list requests and returns a
+// function that restores the previous lookup. Nil clears the lookup.
+func SetPinnedPortLookup(lookup PinnedPortLookup) (restore func()) {
+	var next *PinnedPortLookup
+	if lookup != nil {
+		next = &lookup
+	}
+	previous := pinnedPortLookup.Swap(next)
+	return func() { pinnedPortLookup.Store(previous) }
 }
 
 // Extension implements the optional node list hook.
@@ -34,6 +52,7 @@ type nodeSummary struct {
 	QualityScore  *int    `json:"quality_score"`
 	QualityUsage  *string `json:"quality_usage"`
 	QualityNative *bool   `json:"quality_native"`
+	PinnedPorts   []int   `json:"pinned_ports"`
 }
 
 type pageResponse struct {
@@ -42,7 +61,7 @@ type pageResponse struct {
 	UniqueHealthyEgressIPs int `json:"unique_healthy_egress_ips"`
 }
 
-// ServeNodeList filters and sorts nodes using quality data before paginating.
+// ServeNodeList filters and sorts nodes before paginating.
 func (e *Extension) ServeNodeList(w http.ResponseWriter, r *http.Request, nodes []service.NodeSummary, upstreamSort func([]service.NodeSummary, string, string)) bool {
 	query, err := parseQuery(r)
 	if err != nil {
@@ -63,12 +82,17 @@ func (e *Extension) ServeNodeList(w http.ResponseWriter, r *http.Request, nodes 
 		api.WriteError(w, http.StatusInternalServerError, "INTERNAL", "internal server error")
 		return true
 	}
+	var pinnedPorts map[string][]int
+	if lookup := pinnedPortLookup.Load(); lookup != nil {
+		pinnedPorts = (*lookup)(ips)
+	}
 
 	matches := nodes[:0]
 	clear(seen)
 	healthy := make(map[string]struct{})
 	for _, n := range nodes {
-		if !query.matches(summaries[n.EgressIP]) {
+		hasPinnedPort := n.EgressIP != "" && len(pinnedPorts[n.EgressIP]) > 0
+		if !query.matches(summaries[n.EgressIP], hasPinnedPort) {
 			continue
 		}
 		matches = append(matches, n)
@@ -87,11 +111,19 @@ func (e *Extension) ServeNodeList(w http.ResponseWriter, r *http.Request, nodes 
 	items := make([]nodeSummary, 0, len(page))
 	for _, n := range page {
 		summary := summaries[n.EgressIP]
+		ports := pinnedPorts[n.EgressIP]
+		if n.EgressIP == "" || len(ports) == 0 {
+			ports = []int{}
+		} else if !slices.IsSorted(ports) {
+			ports = slices.Clone(ports)
+			slices.Sort(ports)
+		}
 		items = append(items, nodeSummary{
 			NodeSummary:   n,
 			QualityScore:  summary.Score,
 			QualityUsage:  summary.Usage,
 			QualityNative: summary.Native,
+			PinnedPorts:   ports,
 		})
 	}
 	api.WriteJSON(w, http.StatusOK, pageResponse{
