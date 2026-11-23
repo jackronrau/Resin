@@ -11,8 +11,9 @@ import type {
 
 const basePath = "/api/v1/nodes";
 
-type ApiNodeSummary = Omit<NodeSummary, "tags" | keyof NodeQualityFields> & Partial<NodeQualityFields> & {
+type ApiNodeSummary = Omit<NodeSummary, "tags" | "pinned_ports" | keyof NodeQualityFields> & Partial<NodeQualityFields> & {
   tags?: NodeSummary["tags"] | null;
+  pinned_ports?: NodeSummary["pinned_ports"] | null;
   enabled?: boolean | null;
   display_tag?: string | null;
   last_error?: string | null;
@@ -39,6 +40,7 @@ function normalizeNode(raw: ApiNodeSummary): NodeSummary {
     last_error: raw.last_error || "",
     circuit_open_since: raw.circuit_open_since || "",
     egress_ip: raw.egress_ip || "",
+    pinned_ports: raw.pinned_ports ?? [],
     quality_score: raw.quality_score ?? null,
     quality_usage: raw.quality_usage ?? null,
     quality_native: raw.quality_native ?? null,

@@ -13,6 +13,7 @@ const qualityFilters = {
   max_quality_score: "100",
   quality_usage: "mobile,hosting",
   quality_native: "false",
+  has_pinned_port: "false",
 };
 const qualitySort = { sort_by: "quality_score", sort_order: "desc" };
 const search = new URLSearchParams({ ...baseFilters, ...qualityFilters, ...qualitySort });
@@ -20,8 +21,8 @@ const search = new URLSearchParams({ ...baseFilters, ...qualityFilters, ...quali
 test("initializes quality filters and descending quality sort from the URL and sends the same parameters", () => {
   const state = initNodeQualityState(`?${search}`);
   expect(state).toEqual({
-    draft: { minScore: 0, maxScore: 100, usage: ["mobile", "hosting"], native: false },
-    applied: { minScore: 0, maxScore: 100, usage: ["mobile", "hosting"], native: false },
+    draft: { minScore: 0, maxScore: 100, usage: ["mobile", "hosting"], native: false, pinned: false },
+    applied: { minScore: 0, maxScore: 100, usage: ["mobile", "hosting"], native: false, pinned: false },
     sort: { sortBy: "quality_score", sortOrder: "desc" },
   });
   expect(Object.fromEntries(buildNodeListParams(new URLSearchParams(baseFilters), state.applied, state.sort)))

@@ -64,3 +64,17 @@ test("validates new filters before changing existing parameters", () => {
   expect(() => applyNodeQualityParams(params, { minScore: 90, maxScore: 50 })).toThrow(RangeError);
   expect(params.toString()).toBe("region=us&max_quality_score=80");
 });
+
+test.each([true, false])("round-trips has_pinned_port=%s and removes it for All", (pinned) => {
+  const params = new URLSearchParams("region=us");
+  applyNodeQualityParams(params, { pinned });
+  expect(params.get("has_pinned_port")).toBe(String(pinned));
+  expect(parseNodeQualityParams(params)).toEqual({ filters: { pinned } });
+
+  applyNodeQualityParams(params, {});
+  expect(params.toString()).toBe("region=us");
+});
+
+test.each(["1", "t", "TRUE", " true", ""])("rejects has_pinned_port=%j", (value) => {
+  expect(() => parseNodeQualityParams(new URLSearchParams({ has_pinned_port: value }))).toThrow(RangeError);
+});
