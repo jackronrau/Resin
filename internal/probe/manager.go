@@ -30,6 +30,10 @@ type EgressIntervalHint func(hash node.Hash, entry *node.NodeEntry) (time.Durati
 type ProbeConfig struct {
 	// EnsureOutbound runs in the bounded probe workers, outside subscription locks.
 	EnsureOutbound func(node.Hash)
+	// ReleaseOutbound optionally closes and detaches outbounds of sustained
+	// circuit-open/permanent-error nodes to reclaim heap memory.
+	ReleaseOutbound        func(*node.NodeEntry)
+	MaxConsecutiveFailures func() int
 	Pool           *topology.GlobalNodePool
 	Concurrency    int // number of async probe workers
 	// QueueCapacity is the per-priority async queue capacity.
@@ -60,7 +64,9 @@ type ProbeConfig struct {
 // ProbeManager schedules and executes active probes against nodes in the pool.
 // It holds a direct reference to *topology.GlobalNodePool (no interface).
 type ProbeManager struct {
-	ensureOutbound func(node.Hash)
+	ensureOutbound         func(node.Hash)
+	releaseOutbound        func(*node.NodeEntry)
+	maxConsecutiveFailures func() int
 	pool           *topology.GlobalNodePool
 	stopCh         chan struct{}
 	stopOnce       sync.Once
@@ -268,6 +274,8 @@ func NewProbeManager(cfg ProbeConfig) *ProbeManager {
 
 	return &ProbeManager{
 		ensureOutbound:                  cfg.EnsureOutbound,
+		releaseOutbound:                 cfg.ReleaseOutbound,
+		maxConsecutiveFailures:          cfg.MaxConsecutiveFailures,
 		pool:                            cfg.Pool,
 		stopCh:                          make(chan struct{}),
 		fetcher:                         cfg.Fetcher,
@@ -509,6 +517,7 @@ func (m *ProbeManager) scanEgress() {
 				nodeInterval = d
 			}
 		}
+		nodeInterval = circuitOpenInterval(nodeInterval, entry, m.currentMaxConsecutiveFailures())
 
 		// Check if due: lastAttempt + nodeInterval - lookahead <= now.
 		lastCheck := entry.LastEgressUpdateAttempt.Load()
@@ -612,6 +621,9 @@ func (m *ProbeManager) executeTask(task probeTask) {
 		m.probeEgress(task.key.hash, entry)
 	case probeTaskKindLatency:
 		m.probeLatency(task.key.hash, entry, m.currentLatencyTestURL())
+	}
+	if m.releaseOutbound != nil && shouldReleaseDeadOutbound(entry, m.currentMaxConsecutiveFailures()) {
+		m.releaseOutbound(entry)
 	}
 }
 
@@ -770,6 +782,15 @@ func (m *ProbeManager) tryDeleteTaskState(key probeTaskKey, state *probeTaskStat
 
 // isLatencyProbeDue checks whether a node needs a latency probe, based on
 // last probe-attempt timestamps (not latency-table timestamps).
+func (m *ProbeManager) currentMaxConsecutiveFailures() int {
+	if m.maxConsecutiveFailures != nil {
+		if v := m.maxConsecutiveFailures(); v > 0 {
+			return v
+		}
+	}
+	return defaultMaxConsecutiveFailures
+}
+
 func (m *ProbeManager) isLatencyProbeDue(
 	entry *node.NodeEntry,
 	now time.Time,
@@ -777,11 +798,13 @@ func (m *ProbeManager) isLatencyProbeDue(
 	authorities []string,
 	lookahead time.Duration,
 ) bool {
+	maxFailures := m.currentMaxConsecutiveFailures()
+	effLatencyInterval := circuitOpenInterval(maxLatencyInterval, entry, maxFailures)
 	lastAny := entry.LastLatencyProbeAttempt.Load()
 	if lastAny == 0 {
 		return true
 	}
-	anyDeadline := time.Unix(0, lastAny).Add(maxLatencyInterval).Add(-lookahead)
+	anyDeadline := time.Unix(0, lastAny).Add(effLatencyInterval).Add(-lookahead)
 	if !now.Before(anyDeadline) {
 		return true
 	}
@@ -790,11 +813,12 @@ func (m *ProbeManager) isLatencyProbeDue(
 		return false
 	}
 
+	effAuthorityInterval := circuitOpenInterval(maxAuthorityInterval, entry, maxFailures)
 	lastAuthority := entry.LastAuthorityLatencyProbeAttempt.Load()
 	if lastAuthority == 0 {
 		return true
 	}
-	authorityDeadline := time.Unix(0, lastAuthority).Add(maxAuthorityInterval).Add(-lookahead)
+	authorityDeadline := time.Unix(0, lastAuthority).Add(effAuthorityInterval).Add(-lookahead)
 	return !now.Before(authorityDeadline)
 }
 

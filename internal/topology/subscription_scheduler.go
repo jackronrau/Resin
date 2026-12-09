@@ -32,6 +32,10 @@ type SubscriptionScheduler struct {
 	// onSubReenabledNode is called for each non-evicted node hash when a
 	// subscription transitions from disabled to enabled.
 	onSubReenabledNode func(hash node.Hash)
+	// onSubDisabledNode is called for each non-evicted node hash when a
+	// subscription transitions from enabled to disabled and the node has no
+	// remaining enabled subscriptions.
+	onSubDisabledNode func(hash node.Hash)
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
@@ -46,6 +50,9 @@ type SchedulerConfig struct {
 	OnSubUpdated func(sub *subscription.Subscription)
 	// OnSubReenabledNode is fired after false->true enabled transition.
 	OnSubReenabledNode func(hash node.Hash)
+	// OnSubDisabledNode is fired after true->false enabled transition for nodes
+	// that are now disabled across all subscriptions.
+	OnSubDisabledNode func(hash node.Hash)
 }
 
 // NewSubscriptionScheduler creates a new scheduler.
@@ -59,6 +66,7 @@ func NewSubscriptionScheduler(cfg SchedulerConfig) *SubscriptionScheduler {
 		cancelDownload:     cancelDownload,
 		onSubUpdated:       cfg.OnSubUpdated,
 		onSubReenabledNode: cfg.OnSubReenabledNode,
+		onSubDisabledNode:  cfg.OnSubDisabledNode,
 		stopCh:             make(chan struct{}),
 	}
 	if cfg.Fetcher != nil {
@@ -402,6 +410,14 @@ func (s *SubscriptionScheduler) SetSubscriptionEnabled(sub *subscription.Subscri
 				}
 				return true
 			})
+		} else if wasEnabled && !enabled {
+			sub.ManagedNodes().RangeNodes(func(h node.Hash, managed subscription.ManagedNode) bool {
+				if managed.Evicted {
+					return true
+				}
+				candidateHashes = append(candidateHashes, h)
+				return true
+			})
 		}
 
 		sub.SetEnabled(enabled)
@@ -420,6 +436,16 @@ func (s *SubscriptionScheduler) SetSubscriptionEnabled(sub *subscription.Subscri
 				continue
 			}
 			s.onSubReenabledNode(h)
+		}
+	}
+
+	// On disable, release outbounds for nodes that now belong to zero enabled subscriptions.
+	if wasEnabled && !enabled && s.onSubDisabledNode != nil {
+		for _, h := range candidateHashes {
+			if !s.pool.IsNodeDisabled(h) {
+				continue
+			}
+			s.onSubDisabledNode(h)
 		}
 	}
 

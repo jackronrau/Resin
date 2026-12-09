@@ -257,7 +257,11 @@ func newTopologyRuntime(
 	outboundMgr.SetRelayPicker(relaySelector.Pick)
 
 	probeMgr := probe.NewProbeManager(probe.ProbeConfig{
-		EnsureOutbound: outboundMgr.EnsureNodeOutbound,
+		EnsureOutbound:  outboundMgr.EnsureNodeOutbound,
+		ReleaseOutbound: outboundMgr.RemoveNodeOutbound,
+		MaxConsecutiveFailures: func() int {
+			return runtimeConfigSnapshot(runtimeCfg).MaxConsecutiveFailures
+		},
 		Pool:           pool,
 		Concurrency:    envCfg.ProbeConcurrency,
 		Fetcher: func(hash node.Hash, url string) (netutil.OutboundHTTPResult, error) {
@@ -299,9 +303,11 @@ func newTopologyRuntime(
 
 	pool.SetOnNodeAdded(func(hash node.Hash) {
 		engine.MarkNodeStatic(hash.Hex())
-		outboundMgr.EnsureNodeOutbound(hash)
-		// No NotifyNodeDirty here — AddNodeFromSub already notifies all platforms.
-		probeMgr.TriggerImmediateEgressProbe(hash)
+		if !pool.IsNodeDisabled(hash) {
+			outboundMgr.EnsureNodeOutbound(hash)
+			// No NotifyNodeDirty here — AddNodeFromSub already notifies all platforms.
+			probeMgr.TriggerImmediateEgressProbe(hash)
+		}
 	})
 	pool.SetOnNodeModeChanged(func(hash node.Hash) {
 		probeMgr.TriggerImmediateEgressProbe(hash)
@@ -329,6 +335,11 @@ func newTopologyRuntime(
 			outboundMgr.EnsureNodeOutbound(hash)
 			probeMgr.TriggerImmediateEgressProbe(hash)
 			probeMgr.TriggerImmediateLatencyProbe(hash)
+		},
+		OnSubDisabledNode: func(hash node.Hash) {
+			if entry, ok := pool.GetEntry(hash); ok && pool.IsNodeDisabled(hash) {
+				outboundMgr.RemoveNodeOutbound(entry)
+			}
 		},
 	})
 	ephemeralCleaner := topology.NewEphemeralCleaner(
@@ -724,9 +735,30 @@ func loadBootstrapNodeStatics(
 
 func warmupBootstrapOutbounds(
 	hashes []node.Hash,
+	pool *topology.GlobalNodePool,
 	outboundMgr *outbound.OutboundManager,
 ) {
 	if len(hashes) == 0 {
+		return
+	}
+
+	warmTargets := make([]node.Hash, 0, len(hashes))
+	skipped := 0
+	for _, h := range hashes {
+		if pool != nil {
+			if pool.IsNodeDisabled(h) {
+				skipped++
+				continue
+			}
+			if entry, ok := pool.GetEntry(h); ok && entry.IsCircuitOpen() && entry.FailureCount.Load() > 0 {
+				skipped++
+				continue
+			}
+		}
+		warmTargets = append(warmTargets, h)
+	}
+	if len(warmTargets) == 0 {
+		log.Printf("Parallel outbound init complete (warmed=0, skipped=%d disabled/failed)", skipped)
 		return
 	}
 
@@ -734,8 +766,8 @@ func warmupBootstrapOutbounds(
 	if workers < 1 {
 		workers = 1
 	}
-	hashCh := make(chan node.Hash, len(hashes))
-	for _, h := range hashes {
+	hashCh := make(chan node.Hash, len(warmTargets))
+	for _, h := range warmTargets {
 		hashCh <- h
 	}
 	close(hashCh)
@@ -751,7 +783,7 @@ func warmupBootstrapOutbounds(
 		}()
 	}
 	wg.Wait()
-	log.Printf("Parallel outbound init complete (%d workers)", workers)
+	log.Printf("Parallel outbound init complete (%d workers, warmed=%d, skipped=%d disabled/failed)", workers, len(warmTargets), skipped)
 }
 
 func restoreBootstrapSubscriptionBindings(
@@ -959,6 +991,6 @@ func bootstrapNodes(
 	for _, hash := range hashes {
 		pool.ReconcileNodeRole(hash)
 	}
-	warmupBootstrapOutbounds(hashes, outboundMgr)
+	warmupBootstrapOutbounds(hashes, pool, outboundMgr)
 	return nil
 }
