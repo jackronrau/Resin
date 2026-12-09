@@ -135,12 +135,7 @@ func injectTag(raw json.RawMessage, tag string) (json.RawMessage, error) {
 }
 
 func main() {
-	feedsFlag := flag.String("feeds", strings.Join([]string{
-		"https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/all_configs.txt",
-		"https://raw.githubusercontent.com/mahdibland/SSAggregator/master/sub/sub_merge_yaml.yml",
-		"https://subf.vnetgo.dpdns.org/",
-		"https://raw.githubusercontent.com/anaer/Sub/refs/heads/main/clash.yaml",
-	}, ","), "comma-separated feed URLs")
+	feedsFlag := flag.String("feeds", "", "comma-separated subscription feed URLs (required)")
 	existingPath := flag.String("existing", "", "path to existing Resin snapshot JSON")
 	outPayload := flag.String("out-payload", "/tmp/verified_megapool_outbounds.json", "output sing-box outbounds JSON")
 	outReport := flag.String("out-report", "/tmp/verified_megapool_report.json", "output report JSON")
@@ -181,6 +176,10 @@ func main() {
 		if f != "" {
 			feeds = append(feeds, f)
 		}
+	}
+	if len(feeds) == 0 {
+		fmt.Fprintln(os.Stderr, "error: --feeds is required (comma-separated subscription feed URLs)")
+		os.Exit(2)
 	}
 
 	// Fetch and parse all feeds
