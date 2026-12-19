@@ -12,7 +12,11 @@ import (
 // ErrInvalidRule indicates a platform quality rule failed validation.
 var ErrInvalidRule = errors.New("invalid platform quality rule")
 
-var validUsages = []string{"business", "hosting", "mobile", "residential"}
+// QualitySnapshot aliases the canonical compact IP quality projection owned by ipquality/store.
+type QualitySnapshot = ipqstore.QualitySnapshot
+
+// SnapshotFromRecord converts a persisted IP quality record into a compact snapshot.
+var SnapshotFromRecord = ipqstore.SnapshotFromRecord
 
 // Rule defines IP-quality admission constraints for a single platform.
 // Score follows ext_ip_quality semantics: 0..100 where higher is cleaner (100 - risk).
@@ -42,8 +46,8 @@ func (r *Rule) Validate() error {
 	normalized := make([]string, 0, len(r.AllowedUsages))
 	for _, raw := range r.AllowedUsages {
 		u := strings.ToLower(strings.TrimSpace(raw))
-		if !slices.Contains(validUsages, u) {
-			return fmt.Errorf("%w: allowed_usages unsupported value %q (allowed: %v)", ErrInvalidRule, raw, validUsages)
+		if !ipqstore.IsValidUsage(u) {
+			return fmt.Errorf("%w: allowed_usages unsupported value %q (allowed: %v)", ErrInvalidRule, raw, ipqstore.ValidUsages)
 		}
 		if _, dup := seen[u]; dup {
 			continue
@@ -63,39 +67,6 @@ func (r Rule) IsEmpty() bool {
 		r.MaxBlacklistHits == nil &&
 		!r.RequireNative &&
 		r.AllowUnchecked
-}
-
-// QualitySnapshot is the compact in-memory projection of an ext_ip_quality row.
-type QualitySnapshot struct {
-	Status           string
-	HasScore         bool
-	Score            int
-	Usage            string
-	HasNative        bool
-	IsNative         bool
-	HasBlacklistHits bool
-	BlacklistHits    int
-}
-
-// SnapshotFromRecord converts a persisted IP quality record into a compact snapshot.
-func SnapshotFromRecord(rec ipqstore.Record) QualitySnapshot {
-	snap := QualitySnapshot{Status: rec.Status}
-	if rec.Score != nil {
-		snap.HasScore = true
-		snap.Score = *rec.Score
-	}
-	if rec.Usage != nil {
-		snap.Usage = strings.ToLower(strings.TrimSpace(*rec.Usage))
-	}
-	if rec.IsNative != nil {
-		snap.HasNative = true
-		snap.IsNative = *rec.IsNative
-	}
-	if rec.BlacklistHits != nil {
-		snap.HasBlacklistHits = true
-		snap.BlacklistHits = *rec.BlacklistHits
-	}
-	return snap
 }
 
 // Match returns true if the IP quality snapshot satisfies the rule.

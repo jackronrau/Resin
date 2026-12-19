@@ -21,11 +21,14 @@ var (
 // PlatformPool is the minimal subset of topology.GlobalNodePool needed by platquality.
 type PlatformPool interface {
 	GetPlatform(id string) (*platform.Platform, bool)
-	RangePlatforms(fn func(*platform.Platform) bool)
 	RebuildPlatform(plat *platform.Platform)
-	RebuildAllPlatforms()
 	SetPlatformEgressFilter(fn platform.EgressFilterFunc)
 	NotifyEgressIPDirty(ip netip.Addr)
+}
+
+// QualitySnapshotLoader hydrates initial IP quality snapshots from the canonical ipquality store.
+type QualitySnapshotLoader interface {
+	LoadQualitySnapshots() (map[netip.Addr]ipqstore.QualitySnapshot, error)
 }
 
 // RuleView enriches a Rule with live platform metadata for API responses.
@@ -52,15 +55,18 @@ type Service struct {
 	closeOnce sync.Once
 }
 
-// NewService constructs a Service hydrated from persisted rules and IP quality rows.
-func NewService(store *Store, pool PlatformPool) (*Service, error) {
+// NewService constructs a Service hydrated from persisted rules and optional initial IP quality snapshots.
+func NewService(store *Store, qualityLoader QualitySnapshotLoader, pool PlatformPool) (*Service, error) {
 	rulesList, err := store.List()
 	if err != nil {
 		return nil, err
 	}
-	quality, err := store.LoadQualitySnapshots()
-	if err != nil {
-		return nil, err
+	quality := make(map[netip.Addr]QualitySnapshot)
+	if qualityLoader != nil {
+		quality, err = qualityLoader.LoadQualitySnapshots()
+		if err != nil {
+			return nil, err
+		}
 	}
 	rules := make(map[string]Rule, len(rulesList))
 	for _, r := range rulesList {
@@ -85,14 +91,6 @@ func (s *Service) Allow(platformID string, ip netip.Addr) bool {
 	q, found := s.quality[ip.Unmap()]
 	s.mu.RUnlock()
 	return rule.Match(q, found)
-}
-
-// HasRules reports whether at least one platform quality rule is loaded.
-func (s *Service) HasRules() bool {
-	s.mu.RLock()
-	n := len(s.rules)
-	s.mu.RUnlock()
-	return n > 0
 }
 
 // ListRules returns all configured rules sorted by platform_id with live platform counts.

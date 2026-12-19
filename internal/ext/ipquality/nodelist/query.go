@@ -12,8 +12,6 @@ import (
 	"github.com/Resinat/Resin/internal/ext/ipquality/store"
 )
 
-var usageOrder = []string{"mobile", "hosting", "residential", "business"}
-
 type nodeListQuery struct {
 	sorting       api.Sorting
 	pagination    api.Pagination
@@ -55,8 +53,8 @@ func parseQuery(r *http.Request) (nodeListQuery, error) {
 	if values.Has("quality_usage") {
 		for usage := range strings.SplitSeq(values.Get("quality_usage"), ",") {
 			usage = strings.TrimSpace(usage)
-			if !slices.Contains(usageOrder, usage) {
-				return query, fmt.Errorf("quality_usage: must be a comma-separated list of %v", usageOrder)
+			if !store.IsValidUsage(usage) {
+				return query, fmt.Errorf("quality_usage: must be a comma-separated list of %v", store.ValidUsages)
 			}
 			query.usage = append(query.usage, usage)
 		}

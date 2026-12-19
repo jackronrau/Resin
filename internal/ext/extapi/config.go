@@ -2,8 +2,6 @@ package extapi
 
 import (
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/Resinat/Resin/internal/api"
@@ -23,22 +21,10 @@ func RegisterConfig(r *Registry, m *extconfig.Manager) {
 }
 
 func patchConfig(w http.ResponseWriter, r *http.Request, m *extconfig.Manager) {
-	if r.Body == nil {
-		api.WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "request body is required")
+	body, ok := ReadBody(w, r, 0)
+	if !ok {
 		return
 	}
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			api.WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE",
-				fmt.Sprintf("request body too large (max %d bytes)", maxErr.Limit))
-			return
-		}
-		api.WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "failed to read body")
-		return
-	}
-
 	cfg, err := m.Patch(body)
 	if err != nil {
 		// Manager.Patch reports JSON decoding and field errors as ValidationError.

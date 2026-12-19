@@ -16,9 +16,8 @@ import (
 	"github.com/Resinat/Resin/internal/api"
 	"github.com/Resinat/Resin/internal/buildinfo"
 	"github.com/Resinat/Resin/internal/config"
+	"github.com/Resinat/Resin/internal/ext/extstack"
 	"github.com/Resinat/Resin/internal/ext/ipquality/wiring"
-	pinportwiring "github.com/Resinat/Resin/internal/ext/pinport/wiring"
-	"github.com/Resinat/Resin/internal/ext/platquality"
 	"github.com/Resinat/Resin/internal/geoip"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/netutil"
@@ -44,9 +43,7 @@ type resinApp struct {
 	requestlogSvc   *requestlog.Service
 	endpointManager *endpointRuntimeManager
 	transportPool   *proxy.OutboundTransportPool
-	ext             *wiring.Runtime
-	pinport         *pinportwiring.Runtime
-	platquality     *platquality.Service
+	ext             *extstack.Runtime
 }
 
 func run() error {
@@ -397,35 +394,20 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine, qualityOpts wi
 		MatcherRuntime: a.accountMatcher,
 	}
 
-	extRT, err := wiring.New(a.envCfg.StateDir, a.topoRuntime.pool, qualityOpts)
-	if err != nil {
-		return fmt.Errorf("extension runtime: %w", err)
-	}
-	a.ext = extRT
-	extConfig := a.ext.Ext().Config
-	a.pinport, err = pinportwiring.Start(context.Background(), pinportwiring.Deps{
-		DB:         extConfig.StateDB(),
-		Config:     extConfig,
+	extRT, err := extstack.New(context.Background(), extstack.Deps{
+		StateDir:   a.envCfg.StateDir,
 		Pool:       a.topoRuntime.pool,
 		Router:     a.topoRuntime.router,
 		Probe:      a.topoRuntime.probeMgr,
-		Token:      a.envCfg.ProxyToken,
+		ProxyToken: a.envCfg.ProxyToken,
 		ListenHost: a.envCfg.ListenAddress,
-		Registry:   a.ext.Ext().Registry,
 		GeoCountry: a.geoSvc.Lookup,
+		IPQuality:  qualityOpts,
 	})
 	if err != nil {
-		return fmt.Errorf("pinport runtime: %w", err)
+		return err
 	}
-	a.platquality, err = platquality.Start(
-		extConfig.StateDB(),
-		a.topoRuntime.pool,
-		a.ext.Ext().Registry,
-		a.ext.SetOnRecordUpdated,
-	)
-	if err != nil {
-		return fmt.Errorf("platform quality runtime: %w", err)
-	}
+	a.ext = extRT
 
 	apiSrv := api.NewServerWithAddress(
 		a.envCfg.ListenAddress,
@@ -594,10 +576,6 @@ func (a *resinApp) shutdown(ctx context.Context) {
 		log.Printf("Server shutdown error: %v", err)
 	}
 	log.Println("Resin server stopped")
-	if err := a.pinport.Close(); err != nil {
-		log.Printf("Pinport runtime close error: %v", err)
-	}
-	a.platquality.Close()
 	if err := a.ext.Close(); err != nil {
 		log.Printf("Extension runtime close error: %v", err)
 	}

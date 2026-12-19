@@ -58,7 +58,7 @@ known conflict points.
 | `internal/platform/platform_test.go` | `TestPlatform_SetEgressFilter` | verify platform egress filter evaluation on rebuild and dirty notification | R9 |
 | `internal/topology/pool.go` | `SetPlatformEgressFilter`, `RegisterPlatform`, `ReplacePlatform`, `NotifyEgressIPDirty` | propagate the optional egress filter to platforms and trigger per-IP re-evaluation | R9 |
 | `internal/topology/pool_test.go` | `TestPool_SetPlatformEgressFilterAndNotifyEgressIPDirty` | verify filter inheritance, replacement preservation, and IP dirty re-evaluation | R9 |
-| `cmd/resin/app_runtime.go` | `resinApp.platquality`, `buildNetworkServers`, `shutdown` | start platform quality routing rules before API mounting and detach on shutdown | R9 |
+| `cmd/resin/app_runtime.go` | `resinApp.ext`, `buildNetworkServers`, `shutdown` | consolidate ipquality, pinport, and platquality assembly behind `internal/ext/extstack` | R9 |
 | `cmd/resin/main_restart_integration_test.go` | `TestBootstrapRestart_PlatformQualityRuleChain` | verify platform quality rule CRUD, persistence across restart, and platform view filtering | R9 |
 
 Upstream base: v1.4.1 (`8e9f74e`).

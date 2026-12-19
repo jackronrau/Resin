@@ -178,7 +178,7 @@ func TestServiceAndHandlers_EndToEnd(t *testing.T) {
 
 	var qualityCB func(netip.Addr, ipqstore.Record)
 	reg := &extapi.Registry{}
-	svc, err := Start(db, pool, reg, func(fn func(netip.Addr, ipqstore.Record)) { qualityCB = fn })
+	svc, err := Start(Deps{DB: db, QualitySnapshots: ipStore, Pool: pool, Registry: reg, SetOnQualityUpdated: func(fn func(netip.Addr, ipqstore.Record)) { qualityCB = fn }})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -287,7 +287,7 @@ func TestService_RestartHydrationAndClose(t *testing.T) {
 
 	// First run: persist rule
 	pool1, plat1, _, _ := makeReadyPool(t)
-	svc1, err := Start(db, pool1, nil, nil)
+	svc1, err := Start(Deps{DB: db, QualitySnapshots: ipStore, Pool: pool1})
 	if err != nil {
 		t.Fatalf("Start 1: %v", err)
 	}
@@ -311,7 +311,7 @@ func TestService_RestartHydrationAndClose(t *testing.T) {
 		t.Fatalf("expected 2 nodes before restart Start, got %d", plat2.View().Size())
 	}
 	var cb func(netip.Addr, ipqstore.Record)
-	svc2, err := Start(db, pool2, nil, func(fn func(netip.Addr, ipqstore.Record)) { cb = fn })
+	svc2, err := Start(Deps{DB: db, QualitySnapshots: ipStore, Pool: pool2, SetOnQualityUpdated: func(fn func(netip.Addr, ipqstore.Record)) { cb = fn }})
 	if err != nil {
 		t.Fatalf("Start 2: %v", err)
 	}
@@ -341,7 +341,7 @@ func TestHandlers_ValidationAndErrors(t *testing.T) {
 
 	pool, _, _, _ := makeReadyPool(t)
 	reg := &extapi.Registry{}
-	svc, err := Start(db, pool, reg, nil)
+	svc, err := Start(Deps{DB: db, Pool: pool, Registry: reg})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -432,7 +432,7 @@ func TestService_ConcurrentUpsertDeleteAndAllow(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	pool, _, _, _ := makeReadyPool(t)
-	svc, err := Start(db, pool, nil, nil)
+	svc, err := Start(Deps{DB: db, Pool: pool})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

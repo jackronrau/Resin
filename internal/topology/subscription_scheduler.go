@@ -260,9 +260,8 @@ func (s *SubscriptionScheduler) UpdateSubscription(sub *subscription.Subscriptio
 			mergedManagedNodes = subscription.NewManagedNodes()
 			old.RangeNodes(func(h node.Hash, oldNode subscription.ManagedNode) bool {
 				if oldNode.Evicted {
-					if _, inRefreshed := refreshedManagedNodes.LoadNode(h); inRefreshed {
-						mergedManagedNodes.StoreNode(h, oldNode)
-					}
+					// Evicted tombstones survive only if still returned upstream
+					// (copied below via refreshedManagedNodes and re-marked Evicted).
 					return true
 				}
 				if entry, ok := s.pool.GetEntry(h); ok && !shouldRemoveUnhealthyNodeForIncrementalMode(entry) {

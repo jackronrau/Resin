@@ -9,32 +9,36 @@ import (
 	ipqstore "github.com/Resinat/Resin/internal/ext/ipquality/store"
 )
 
+// Deps supplies the caller-owned dependencies for the platform quality service.
+type Deps struct {
+	DB                  *sql.DB
+	QualitySnapshots    QualitySnapshotLoader
+	Pool                PlatformPool
+	Registry            *extapi.Registry
+	SetOnQualityUpdated func(func(netip.Addr, ipqstore.Record))
+}
+
 // Start migrates the platform quality rules table, hydrates the in-memory cache,
 // installs the pool egress filter hook (rebuilding existing platform views),
 // attaches IP-quality update notifications, and registers REST endpoints.
-func Start(
-	db *sql.DB,
-	pool PlatformPool,
-	registry *extapi.Registry,
-	setOnQualityUpdated func(func(netip.Addr, ipqstore.Record)),
-) (*Service, error) {
-	if err := Migrate(db); err != nil {
+func Start(d Deps) (*Service, error) {
+	if err := Migrate(d.DB); err != nil {
 		return nil, fmt.Errorf("migrate platform quality rules: %w", err)
 	}
-	store := NewStore(db)
-	svc, err := NewService(store, pool)
+	store := NewStore(d.DB)
+	svc, err := NewService(store, d.QualitySnapshots, d.Pool)
 	if err != nil {
 		return nil, fmt.Errorf("load platform quality rules: %w", err)
 	}
-	if setOnQualityUpdated != nil {
-		setOnQualityUpdated(svc.OnQualityUpdated)
-		svc.detachQuality = func() { setOnQualityUpdated(nil) }
+	if d.SetOnQualityUpdated != nil {
+		d.SetOnQualityUpdated(svc.OnQualityUpdated)
+		svc.detachQuality = func() { d.SetOnQualityUpdated(nil) }
 	}
-	if pool != nil {
-		pool.SetPlatformEgressFilter(svc.Allow)
+	if d.Pool != nil {
+		d.Pool.SetPlatformEgressFilter(svc.Allow)
 	}
-	if registry != nil {
-		Register(registry, svc)
+	if d.Registry != nil {
+		Register(d.Registry, svc)
 	}
 	return svc, nil
 }

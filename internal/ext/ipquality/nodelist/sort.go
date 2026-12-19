@@ -54,7 +54,7 @@ func compareNullable[T any](a, b *T, desc bool, compare func(T, T) int) int {
 }
 
 func compareUsage(a, b string) int {
-	return cmp.Compare(slices.Index(usageOrder, a), slices.Index(usageOrder, b))
+	return cmp.Compare(slices.Index(store.ValidUsages, a), slices.Index(store.ValidUsages, b))
 }
 
 func compareNative(a, b bool) int {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -73,20 +72,8 @@ func (h handlers) put(w http.ResponseWriter, r *http.Request) {
 		api.WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "platform_id is required")
 		return
 	}
-	if r.Body == nil {
-		api.WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "request body is required")
-		return
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRuleBodyBytes))
-	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			api.WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE",
-				fmt.Sprintf("request body too large (max %d bytes)", maxErr.Limit))
-			return
-		}
-		api.WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "failed to read request body")
+	body, ok := extapi.ReadBody(w, r, maxRuleBodyBytes)
+	if !ok {
 		return
 	}
 

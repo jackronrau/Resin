@@ -49,12 +49,10 @@ func parseFilters(params url.Values) (filters store.ListQuery, err error) {
 	for _, values := range params["usage"] {
 		for value := range strings.SplitSeq(values, ",") {
 			usage := strings.TrimSpace(value)
-			switch usage {
-			case "mobile", "hosting", "residential", "business":
-				filters.Usage = append(filters.Usage, usage)
-			default:
+			if !store.IsValidUsage(usage) {
 				return filters, fmt.Errorf("usage: must be mobile, hosting, residential, or business")
 			}
+			filters.Usage = append(filters.Usage, usage)
 		}
 	}
 	if filters.Native, err = parseBoolFilter(params, "native"); err != nil {

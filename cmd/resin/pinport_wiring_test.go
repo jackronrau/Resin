@@ -89,7 +89,7 @@ func TestResinAppPinportWiring(t *testing.T) {
 			}
 		})
 		t.Run("egress probe hint survives exclusion change", func(t *testing.T) {
-			want := app.ext.Ext().Config.Snapshot()
+			want := app.ext.Config().Snapshot()
 			if !want.PinportExcludeFromPool {
 				t.Fatal("expected pool exclusion to be enabled by default")
 			}
@@ -142,10 +142,11 @@ func TestResinAppPinportStartupFailureReleasesListener(t *testing.T) {
 
 func createPinportTestBinding(t *testing.T, app *resinApp, ip netip.Addr, enabled bool) int {
 	t.Helper()
-	if app.pinport == nil {
+	pinSvc := app.ext.Pinport()
+	if pinSvc == nil {
 		t.Fatal("pinport runtime did not start")
 	}
-	binding, err := app.pinport.Service().Create(context.Background(), pinport.CreateRequest{IP: ip, Enabled: &enabled})
+	binding, err := pinSvc.Create(context.Background(), pinport.CreateRequest{IP: ip, Enabled: &enabled})
 	if err != nil {
 		t.Fatalf("create pinned port for %s: %v", ip, err)
 	}

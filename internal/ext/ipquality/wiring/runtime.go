@@ -32,6 +32,7 @@ type Options struct {
 // Runtime owns the extension lifecycle and its shared state.db handle.
 type Runtime struct {
 	ext             *extruntime.Runtime
+	records         *store.Store
 	service         *ipquality.Service
 	restoreNodeList func()
 	unsubscribe     func()
@@ -64,7 +65,7 @@ func New(stateDir string, pool *topology.GlobalNodePool, opts Options) (*Runtime
 		FailedRetryInterval: cfg.IPQualityFailedRetryInterval.Std(),
 		HTTPClient:          opts.HTTPClient,
 	})
-	r := &Runtime{ext: ext, service: quality}
+	r := &Runtime{ext: ext, records: records, service: quality}
 	ipqapi.Register(ext.Registry, records, quality, isPinned)
 	r.restoreNodeList = api.SetNodeListExtension(nodelist.New(records))
 	pool.SetOnEgressIPChanged(r.onEgressIPChanged)
@@ -74,6 +75,14 @@ func New(stateDir string, pool *topology.GlobalNodePool, opts Options) (*Runtime
 // Ext returns the shared extension runtime owned by r.
 func (r *Runtime) Ext() *extruntime.Runtime {
 	return r.ext
+}
+
+// Records returns the shared IP quality store owned by r.
+func (r *Runtime) Records() *store.Store {
+	if r == nil {
+		return nil
+	}
+	return r.records
 }
 
 // SetOnRecordUpdated registers or clears a callback invoked whenever an IP
