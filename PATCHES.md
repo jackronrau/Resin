@@ -52,5 +52,7 @@ known conflict points.
 | `webui/src/features/nodes/api.ts` | `normalizeNode` | default omitted or null pinned ports to an empty list | R5b |
 | `webui/src/features/nodes/NodesPage.tsx` | `NodesPage` | add SOCKS5 actions with a same-node list hint to the operations section | R5b |
 | `webui/src/features/nodes/NodesPage.tsx` | `NodesPage` | apply the extension layout to keep node table headers and short values on one line | R8 |
+| `internal/topology/subscription_scheduler.go` | `UpdateSubscription` | prune absent evicted tombstones in `incremental_alive_nodes` mode | R9 |
+| `internal/topology/scheduler_test.go` | incremental tombstone tests | verify absent evicted tombstones are pruned and upstream-present tombstones stay evicted | R9 |
 
 Upstream base: v1.4.1 (`8e9f74e`).

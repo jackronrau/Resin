@@ -1324,3 +1324,104 @@ func TestScheduler_SetSubscriptionEnabled_ReenabledCallbackSkipsAlreadyEnabledSh
 		t.Fatalf("reenabled callback hash = %s, want %s", got[0].Hex(), hRecovered.Hex())
 	}
 }
+
+func TestScheduler_UpdateSubscription_IncrementalAliveModePrunesAbsentEvictedTombstones(t *testing.T) {
+	subMgr := NewSubscriptionManager()
+	sub := subscription.NewSubscription("s1", "TestSub", "http://example.com", true, true)
+	sub.SetIncrementalAliveNodes(true)
+	subMgr.Register(sub)
+
+	var deleted []node.Hash
+	pool := NewGlobalNodePool(PoolConfig{
+		SubLookup: subMgr.Lookup,
+		GeoLookup: func(netip.Addr) string { return "" },
+		OnSubNodeChanged: func(subID string, hash node.Hash, added bool) {
+			if !added && subID == "s1" {
+				deleted = append(deleted, hash)
+			}
+		},
+		MaxLatencyTableEntries: 16,
+		MaxConsecutiveFailures: func() int { return 3 },
+		LatencyDecayWindow:     func() time.Duration { return 10 * time.Minute },
+	})
+
+	evictedRaw := `{"type":"shadowsocks","tag":"evicted-old","server":"1.1.1.1","server_port":443}`
+	keptRaw := `{"type":"vmess","tag":"alive-old","server":"2.2.2.2","server_port":443}`
+	sched := newTestScheduler(subMgr, pool, makeMockFetcher(makeSubscriptionJSON(evictedRaw, keptRaw), nil))
+	sched.UpdateSubscription(sub)
+
+	evictedHash := node.HashFromRawOptions([]byte(evictedRaw))
+	keptHash := node.HashFromRawOptions([]byte(keptRaw))
+
+	// Keep alive-old healthy.
+	if entry, ok := pool.GetEntry(keptHash); ok {
+		ob := testutil.NewNoopOutbound()
+		entry.Outbound.Store(&ob)
+		entry.CircuitOpenSince.Store(0)
+		entry.SetLastError("")
+	}
+
+	// Simulate eviction of evictedHash (Evicted=true in managed view, removed from pool).
+	mn := sub.ManagedNodes()
+	m, _ := mn.LoadNode(evictedHash)
+	m.Evicted = true
+	mn.StoreNode(evictedHash, m)
+	pool.RemoveNodeFromSub(evictedHash, sub.ID)
+	deleted = nil
+
+	// Next upstream refresh no longer contains evictedHash, only a new node.
+	newRaw := `{"type":"trojan","tag":"new-node","server":"3.3.3.3","server_port":443}`
+	sched.Fetcher = makeMockFetcher(makeSubscriptionJSON(newRaw), nil)
+	sched.UpdateSubscription(sub)
+
+	if _, ok := sub.ManagedNodes().LoadNode(evictedHash); ok {
+		t.Fatal("absent evicted tombstone should be pruned in incremental mode")
+	}
+	if _, ok := sub.ManagedNodes().LoadNode(keptHash); !ok {
+		t.Fatal("healthy old node should remain retained in incremental mode")
+	}
+	newHash := node.HashFromRawOptions([]byte(newRaw))
+	if _, ok := sub.ManagedNodes().LoadNode(newHash); !ok {
+		t.Fatal("new node should be present after refresh")
+	}
+	foundDelete := false
+	for _, h := range deleted {
+		if h == evictedHash {
+			foundDelete = true
+			break
+		}
+	}
+	if !foundDelete {
+		t.Fatal("pruned tombstone should notify onSubNodeChanged(..., false) for cache deletion")
+	}
+}
+
+func TestScheduler_UpdateSubscription_IncrementalAliveModeKeepsPresentEvictedTombstones(t *testing.T) {
+	subMgr := NewSubscriptionManager()
+	sub := subscription.NewSubscription("s1", "TestSub", "http://example.com", true, true)
+	sub.SetIncrementalAliveNodes(true)
+	subMgr.Register(sub)
+
+	pool := newTestPool(subMgr)
+	evictedRaw := `{"type":"shadowsocks","tag":"evicted-still-upstream","server":"1.1.1.1","server_port":443}`
+	sched := newTestScheduler(subMgr, pool, makeMockFetcher(makeSubscriptionJSON(evictedRaw), nil))
+	sched.UpdateSubscription(sub)
+
+	evictedHash := node.HashFromRawOptions([]byte(evictedRaw))
+	mn := sub.ManagedNodes()
+	m, _ := mn.LoadNode(evictedHash)
+	m.Evicted = true
+	mn.StoreNode(evictedHash, m)
+	pool.RemoveNodeFromSub(evictedHash, sub.ID)
+
+	// Upstream still returns evictedRaw: tombstone must stay Evicted=true and not re-add to pool.
+	sched.UpdateSubscription(sub)
+
+	got, ok := sub.ManagedNodes().LoadNode(evictedHash)
+	if !ok || !got.Evicted {
+		t.Fatalf("evicted hash still present upstream should stay Evicted=true, got ok=%v evicted=%v", ok, got.Evicted)
+	}
+	if _, ok := pool.GetEntry(evictedHash); ok {
+		t.Fatal("evicted hash still present upstream must not be re-added to pool")
+	}
+}
