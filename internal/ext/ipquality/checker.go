@@ -62,6 +62,12 @@ func (s *Service) check(ctx context.Context, ip netip.Addr) (bool, error) {
 	if err := s.opts.Store.Upsert(record); err != nil {
 		return false, err
 	}
+	s.mu.Lock()
+	onUpdated := s.onRecordUpdated
+	s.mu.Unlock()
+	if onUpdated != nil {
+		onUpdated(ip, record)
+	}
 	return true, checkErr
 }
 

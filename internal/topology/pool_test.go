@@ -950,3 +950,76 @@ func TestEphemeralCleaner_SkipsRecentCircuitBreak(t *testing.T) {
 		t.Fatal("recently circuit-broken node should not be evicted yet")
 	}
 }
+
+func TestPool_SetPlatformEgressFilterAndNotifyEgressIPDirty(t *testing.T) {
+	subMgr := NewSubscriptionManager()
+	sub := subscription.NewSubscription("s1", "Sub1", "http://example.com", true, false)
+	subMgr.Register(sub)
+	pool := newTestPool(subMgr)
+
+	addReady := func(raw, tag, ip string) node.Hash {
+		h := node.HashFromRawOptions([]byte(raw))
+		mn := sub.ManagedNodes()
+		mn.StoreNode(h, subscription.ManagedNode{Tags: []string{tag}})
+		pool.AddNodeFromSub(h, []byte(raw), sub.ID)
+		entry, _ := pool.GetEntry(h)
+		ob := testutil.NewNoopOutbound()
+		entry.Outbound.Store(&ob)
+		entry.CircuitOpenSince.Store(0)
+		entry.SetEgressIP(netip.MustParseAddr(ip))
+		entry.LatencyTable.LoadEntry("gstatic.com", node.DomainLatencyStats{
+			Ewma:        40 * time.Millisecond,
+			LastUpdated: time.Now(),
+		})
+		return h
+	}
+
+	h1 := addReady(`{"type":"ss","server":"1.1.1.1"}`, "n1", "1.1.1.1")
+	h2 := addReady(`{"type":"ss","server":"2.2.2.2"}`, "n2", "2.2.2.2")
+
+	allowSecond := false
+	pool.SetPlatformEgressFilter(func(platformID string, egressIP netip.Addr) bool {
+		if platformID != "p1" {
+			return true
+		}
+		return egressIP == netip.MustParseAddr("1.1.1.1") || (allowSecond && egressIP == netip.MustParseAddr("2.2.2.2"))
+	})
+
+	// RegisterPlatform after SetPlatformEgressFilter must inherit the filter.
+	p1 := platform.NewPlatform("p1", "Filtered", nil, nil)
+	pool.RegisterPlatform(p1)
+	pool.RebuildPlatform(p1)
+	if !p1.View().Contains(h1) || p1.View().Contains(h2) {
+		t.Fatalf("RegisterPlatform did not inherit filter: h1=%v h2=%v", p1.View().Contains(h1), p1.View().Contains(h2))
+	}
+
+	// ReplacePlatform must also preserve the filter.
+	p1Next := platform.NewPlatform("p1", "Filtered", nil, nil)
+	if err := pool.ReplacePlatform(p1Next); err != nil {
+		t.Fatalf("ReplacePlatform: %v", err)
+	}
+	if !p1Next.View().Contains(h1) || p1Next.View().Contains(h2) {
+		t.Fatalf("ReplacePlatform did not preserve filter: h1=%v h2=%v", p1Next.View().Contains(h1), p1Next.View().Contains(h2))
+	}
+
+	// NotifyEgressIPDirty must re-evaluate nodes sharing the updated IP.
+	allowSecond = true
+	pool.NotifyEgressIPDirty(netip.MustParseAddr("2.2.2.2"))
+	if !p1Next.View().Contains(h2) {
+		t.Fatal("expected NotifyEgressIPDirty to admit h2")
+	}
+
+	// Switching filter via SetPlatformEgressFilter must immediately rebuild existing views.
+	pool.SetPlatformEgressFilter(func(platformID string, egressIP netip.Addr) bool {
+		return platformID != "p1" || egressIP == netip.MustParseAddr("2.2.2.2")
+	})
+	if p1Next.View().Contains(h1) || !p1Next.View().Contains(h2) {
+		t.Fatalf("SetPlatformEgressFilter switch did not rebuild view: h1=%v h2=%v", p1Next.View().Contains(h1), p1Next.View().Contains(h2))
+	}
+
+	// Clearing filter via SetPlatformEgressFilter(nil) must immediately restore all routable nodes.
+	pool.SetPlatformEgressFilter(nil)
+	if !p1Next.View().Contains(h1) || !p1Next.View().Contains(h2) {
+		t.Fatalf("SetPlatformEgressFilter(nil) did not restore view: h1=%v h2=%v", p1Next.View().Contains(h1), p1Next.View().Contains(h2))
+	}
+}

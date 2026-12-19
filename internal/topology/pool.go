@@ -25,9 +25,11 @@ type GlobalNodePool struct {
 	nodes *xsync.Map[node.Hash, *node.NodeEntry]
 
 	// Platform references for dirty-notify.
-	platMu         sync.RWMutex
-	platformByID   map[string]*platform.Platform // id -> platform
-	platformByName map[string]*platform.Platform // name -> platform
+	platMu                  sync.RWMutex
+	platformByID            map[string]*platform.Platform // id -> platform
+	platformByName          map[string]*platform.Platform // name -> platform
+	platformEgressFilter    platform.EgressFilterFunc
+	platformEgressFilterGen uint64
 
 	// Subscription lookup — injected by SubscriptionManager.
 	subLookup func(subID string) *subscription.Subscription
@@ -197,6 +199,7 @@ func (p *GlobalNodePool) RegisterPlatform(plat *platform.Platform) {
 	if _, exists := p.platformByID[plat.ID]; exists {
 		return
 	}
+	plat.SetEgressFilter(p.platformEgressFilter)
 	p.platformByID[plat.ID] = plat
 	if plat.Name != "" {
 		p.platformByName[plat.Name] = plat
@@ -229,22 +232,33 @@ func (p *GlobalNodePool) ReplacePlatform(next *platform.Platform) error {
 		return ErrPlatformNotRegistered
 	}
 
+	p.platMu.RLock()
+	filter := p.platformEgressFilter
+	filterGen := p.platformEgressFilterGen
+	p.platMu.RUnlock()
+	next.SetEgressFilter(filter)
+
 	// Build the new platform's view before publish so readers never observe
 	// an empty, not-yet-built view due only to replacement.
 	p.RebuildPlatform(next)
 
 	p.platMu.Lock()
-	defer p.platMu.Unlock()
-
 	current, ok := p.platformByID[next.ID]
 	if !ok {
+		p.platMu.Unlock()
 		return ErrPlatformNotRegistered
 	}
 
 	if next.Name != "" {
 		if existingByName, exists := p.platformByName[next.Name]; exists && existingByName != current {
+			p.platMu.Unlock()
 			return ErrPlatformNameConflict
 		}
+	}
+
+	filterChanged := p.platformEgressFilterGen != filterGen
+	if filterChanged {
+		next.SetEgressFilter(p.platformEgressFilter)
 	}
 
 	p.platformByID[next.ID] = next
@@ -256,6 +270,11 @@ func (p *GlobalNodePool) ReplacePlatform(next *platform.Platform) error {
 	}
 	if next.Name != "" {
 		p.platformByName[next.Name] = next
+	}
+	p.platMu.Unlock()
+
+	if filterChanged {
+		p.RebuildPlatform(next)
 	}
 
 	return nil
@@ -505,6 +524,44 @@ func (p *GlobalNodePool) RebuildPlatform(plat *platform.Platform) {
 		p.nodes.Range(fn)
 	}
 	plat.FullRebuild(poolRange, subLookup, p.geoLookup)
+}
+
+// SetPlatformEgressFilter registers or clears an optional egress filter predicate
+// applied to all current and future registered platforms, immediately rebuilding
+// existing platform views so routable sets stay consistent with the new filter.
+func (p *GlobalNodePool) SetPlatformEgressFilter(fn platform.EgressFilterFunc) {
+	p.platMu.Lock()
+	p.platformEgressFilter = fn
+	p.platformEgressFilterGen++
+	platforms := make([]*platform.Platform, 0, len(p.platformByID))
+	for _, plat := range p.platformByID {
+		plat.SetEgressFilter(fn)
+		platforms = append(platforms, plat)
+	}
+	p.platMu.Unlock()
+
+	for _, plat := range platforms {
+		p.RebuildPlatform(plat)
+	}
+}
+
+// NotifyEgressIPDirty re-evaluates all pool nodes whose current egress IP
+// matches ip across every registered platform.
+func (p *GlobalNodePool) NotifyEgressIPDirty(ip netip.Addr) {
+	target := ip.Unmap()
+	if !target.IsValid() {
+		return
+	}
+	var matching []node.Hash
+	p.nodes.Range(func(h node.Hash, entry *node.NodeEntry) bool {
+		if entry != nil && entry.GetEgressIP().Unmap() == target {
+			matching = append(matching, h)
+		}
+		return true
+	})
+	for _, h := range matching {
+		p.notifyAllPlatformsDirty(h)
+	}
 }
 
 // --- Health Management ---

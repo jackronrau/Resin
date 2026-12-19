@@ -350,3 +350,39 @@ func TestPlatform_FullRebuild_ClearsOld(t *testing.T) {
 		t.Fatal("h2 should have been removed by rebuild")
 	}
 }
+
+func TestPlatform_SetEgressFilter(t *testing.T) {
+	p := NewPlatform("p1", "Test", nil, nil)
+	h1 := makeHash(`{"type":"ss","n":1}`)
+	h2 := makeHash(`{"type":"ss","n":2}`)
+	e1 := makeFullyRoutableEntry(h1, "sub1")
+	e1.SetEgressIP(netip.MustParseAddr("1.1.1.1"))
+	e2 := makeFullyRoutableEntry(h2, "sub1")
+	e2.SetEgressIP(netip.MustParseAddr("2.2.2.2"))
+
+	entries := map[node.Hash]*node.NodeEntry{h1: e1, h2: e2}
+	getEntry := func(h node.Hash) (*node.NodeEntry, bool) {
+		e, ok := entries[h]
+		return e, ok
+	}
+	rangeAll := func(fn func(node.Hash, *node.NodeEntry) bool) {
+		if fn(h1, e1) {
+			fn(h2, e2)
+		}
+	}
+
+	p.SetEgressFilter(func(platformID string, egressIP netip.Addr) bool {
+		return platformID == "p1" && egressIP == netip.MustParseAddr("1.1.1.1")
+	})
+	p.FullRebuild(rangeAll, alwaysLookup, usGeoLookup)
+	if !p.View().Contains(h1) || p.View().Contains(h2) {
+		t.Fatalf("expected only h1 routable, h1=%v h2=%v", p.View().Contains(h1), p.View().Contains(h2))
+	}
+
+	// Clearing the filter + NotifyDirty admits h2.
+	p.SetEgressFilter(nil)
+	p.NotifyDirty(h2, getEntry, alwaysLookup, usGeoLookup)
+	if !p.View().Contains(h2) {
+		t.Fatal("expected h2 to become routable after clearing egress filter")
+	}
+}

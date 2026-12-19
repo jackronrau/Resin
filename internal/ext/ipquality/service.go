@@ -88,6 +88,7 @@ type Options struct {
 	FailedRetryInterval time.Duration
 	HTTPClient          *http.Client
 	RetrySleep          func(context.Context, time.Duration) error
+	OnRecordUpdated     func(netip.Addr, store.Record)
 }
 
 // Service schedules IP quality checks and owns their workers.
@@ -103,6 +104,7 @@ type Service struct {
 	client              *checkservice.Client
 	serviceStats        ServiceStats
 	failedRetryInterval time.Duration
+	onRecordUpdated     func(netip.Addr, store.Record)
 }
 
 type serviceRun struct {
@@ -129,6 +131,7 @@ func New(opts Options) *Service {
 		workers:             opts.Workers,
 		queue:               workQueue{jobs: make(map[netip.Addr]*job)},
 		failedRetryInterval: opts.FailedRetryInterval,
+		onRecordUpdated:     opts.OnRecordUpdated,
 	}
 	s.ready = sync.NewCond(&s.mu)
 	s.configureClient(opts.ServiceURL, opts.ServiceTimeout)
@@ -389,4 +392,12 @@ func (s *Service) Stats() (Stats, error) {
 	var err error
 	stats.StatusCounts, err = s.opts.Store.Stats()
 	return stats, err
+}
+
+// SetOnRecordUpdated registers or clears a callback invoked after a quality
+// record is persisted for an IP. Passing nil removes the callback.
+func (s *Service) SetOnRecordUpdated(fn func(netip.Addr, store.Record)) {
+	s.mu.Lock()
+	s.onRecordUpdated = fn
+	s.mu.Unlock()
 }

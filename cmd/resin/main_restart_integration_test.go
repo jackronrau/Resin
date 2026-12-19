@@ -21,8 +21,10 @@ import (
 	"github.com/Resinat/Resin/internal/ext/extconfig"
 	"github.com/Resinat/Resin/internal/ext/extruntime"
 	"github.com/Resinat/Resin/internal/ext/extstate"
+	ipqstore "github.com/Resinat/Resin/internal/ext/ipquality/store"
 	"github.com/Resinat/Resin/internal/ext/ipquality/wiring"
 	"github.com/Resinat/Resin/internal/ext/ipquality/wiring/testsupport"
+	"github.com/Resinat/Resin/internal/ext/platquality"
 	"github.com/Resinat/Resin/internal/geoip"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/model"
@@ -793,4 +795,222 @@ func assertExtStartupMigration(t *testing.T, db *sql.DB, table string, want int)
 	if version != want || dirty {
 		t.Errorf("%s has version=%d dirty=%t, want version=%d dirty=false", table, version, dirty, want)
 	}
+}
+
+func TestBootstrapRestart_PlatformQualityRuleChain(t *testing.T) {
+	envCfg := newExtStartupEnv(t)
+	envCfg.ProbeTimeout = time.Second
+	envCfg.MaxLatencyTableEntries = 16
+	baseline := extruntime.OpenHandles()
+
+	fakeProxyClean := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(fakeProxyClean.Close)
+	fakeProxyDirty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(fakeProxyDirty.Close)
+
+	const (
+		subID      = "sub-plat-quality"
+		platformID = "plat-quality"
+	)
+	cleanIP := netip.MustParseAddr("198.51.100.10")
+	dirtyIP := netip.MustParseAddr("198.51.100.20")
+
+	content := fakeProxyClean.URL + "\n" + fakeProxyDirty.URL
+	nodes, err := subscription.ParseGeneralSubscription([]byte(content))
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("parse local proxy subscription: got %d nodes, err=%v", len(nodes), err)
+	}
+	hClean := node.HashFromRawOptions(nodes[0].RawOptions)
+	hDirty := node.HashFromRawOptions(nodes[1].RawOptions)
+	checkSvcURL := testsupport.FakeCheckService(t)
+
+	if !t.Run("seed persistence", func(t *testing.T) {
+		engine := bootstrapExtTestPersistence(t, envCfg)
+		seedExtTestCheckService(t, envCfg.StateDir, checkSvcURL)
+
+		db := openExtTestState(t, envCfg.StateDir)
+		if err := ipqstore.Migrate(db); err != nil {
+			t.Fatalf("ipqstore.Migrate: %v", err)
+		}
+		now := time.Now().UnixNano()
+		scoreClean, scoreDirty := 90, 25
+		usageRes, usageHost := "residential", "hosting"
+		nativeTrue, nativeFalse := true, false
+		blZero, blTwo := 0, 2
+		ipStore := ipqstore.New(db)
+		if err := ipStore.Upsert(ipqstore.Record{
+			IP: cleanIP.String(), Status: ipqstore.StatusOK,
+			Score: &scoreClean, Usage: &usageRes, IsNative: &nativeTrue, BlacklistHits: &blZero,
+			CheckedAtNS: now, UpdatedAtNS: now,
+		}); err != nil {
+			t.Fatalf("seed clean IP quality: %v", err)
+		}
+		if err := ipStore.Upsert(ipqstore.Record{
+			IP: dirtyIP.String(), Status: ipqstore.StatusOK,
+			Score: &scoreDirty, Usage: &usageHost, IsNative: &nativeFalse, BlacklistHits: &blTwo,
+			CheckedAtNS: now, UpdatedAtNS: now,
+		}); err != nil {
+			t.Fatalf("seed dirty IP quality: %v", err)
+		}
+
+		if err := engine.UpsertSubscription(model.Subscription{
+			ID:               subID,
+			Name:             "PlatQualitySub",
+			SourceType:       subscription.SourceTypeLocal,
+			Content:          content,
+			Enabled:          true,
+			UpdateIntervalNs: int64(time.Hour),
+			CreatedAtNs:      now,
+			UpdatedAtNs:      now,
+		}); err != nil {
+			t.Fatalf("persist subscription: %v", err)
+		}
+		if err := engine.UpsertPlatform(model.Platform{
+			ID:                     platformID,
+			Name:                   "cf-clean",
+			StickyTTLNs:            int64(12 * time.Hour),
+			RegexFilters:           []string{},
+			RegionFilters:          []string{},
+			ReverseProxyMissAction: "TREAT_AS_EMPTY",
+			AllocationPolicy:       "BALANCED",
+			UpdatedAtNs:            now,
+		}); err != nil {
+			t.Fatalf("persist platform: %v", err)
+		}
+		runtimeCfg := config.NewDefaultRuntimeConfig()
+		runtimeCfg.MaxConsecutiveFailures = 100
+		runtimeCfg.MaxLatencyTestInterval = config.Duration(time.Hour)
+		runtimeCfg.MaxAuthorityLatencyTestInterval = config.Duration(time.Hour)
+		runtimeCfg.MaxEgressTestInterval = config.Duration(time.Hour)
+		runtimeCfg.LatencyTestURL = fakeProxyClean.URL
+		if err := engine.SaveSystemConfig(runtimeCfg, 1, now); err != nil {
+			t.Fatalf("persist runtime config: %v", err)
+		}
+
+		if err := engine.FlushTx(state.FlushOps{
+			UpsertNodesStatic: []model.NodeStatic{
+				{Hash: hClean.Hex(), RawOptions: nodes[0].RawOptions, CreatedAtNs: now},
+				{Hash: hDirty.Hex(), RawOptions: nodes[1].RawOptions, CreatedAtNs: now},
+			},
+			UpsertSubscriptionNodes: []model.SubscriptionNode{
+				{SubscriptionID: subID, NodeHash: hClean.Hex(), Tags: []string{"clean-res"}},
+				{SubscriptionID: subID, NodeHash: hDirty.Hex(), Tags: []string{"dirty-host"}},
+			},
+			UpsertNodesDynamic: []model.NodeDynamic{
+				{
+					Hash:                               hClean.Hex(),
+					EgressIP:                           cleanIP.String(),
+					EgressUpdatedAtNs:                  now,
+					LastEgressUpdateAttemptNs:          now,
+					LastLatencyProbeAttemptNs:          now,
+					LastAuthorityLatencyProbeAttemptNs: now,
+				},
+				{
+					Hash:                               hDirty.Hex(),
+					EgressIP:                           dirtyIP.String(),
+					EgressUpdatedAtNs:                  now,
+					LastEgressUpdateAttemptNs:          now,
+					LastLatencyProbeAttemptNs:          now,
+					LastAuthorityLatencyProbeAttemptNs: now,
+				},
+			},
+			UpsertNodeLatency: []model.NodeLatency{
+				{NodeHash: hClean.Hex(), Domain: "gstatic.com", EwmaNs: int64(40 * time.Millisecond), LastUpdatedNs: now},
+				{NodeHash: hDirty.Hex(), Domain: "gstatic.com", EwmaNs: int64(40 * time.Millisecond), LastUpdatedNs: now},
+			},
+		}); err != nil {
+			t.Fatalf("persist node state: %v", err)
+		}
+	}) {
+		return
+	}
+
+	reqRule := func(handler http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if !t.Run("first boot configure rule", func(t *testing.T) {
+		app := startExtTestApp(t, envCfg)
+		handler := app.endpointManager.apiHandler
+
+		// Unauthenticated request must be rejected.
+		unauth := reqRule(handler, http.MethodGet, "/api/v1/ext/platform-quality-rules", "", "")
+		if unauth.Code != http.StatusUnauthorized {
+			t.Fatalf("GET without token status=%d, want 401", unauth.Code)
+		}
+
+		plat, ok := app.topoRuntime.pool.GetPlatform(platformID)
+		if !ok {
+			t.Fatalf("missing platform %s", platformID)
+		}
+		if plat.View().Size() != 2 {
+			t.Fatalf("expected 2 routable nodes before rule, got %d", plat.View().Size())
+		}
+
+		putBody := `{"min_score":60,"allowed_usages":["residential"],"max_blacklist_hits":0,"require_native":true,"allow_unchecked":false}`
+		rec := reqRule(handler, http.MethodPut, "/api/v1/ext/platform-quality-rules/"+platformID, envCfg.AdminToken, putBody)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PUT rule status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var view platquality.RuleView
+		if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+			t.Fatalf("decode PUT rule response: %v", err)
+		}
+		if view.RoutableNodeCount != 1 || view.PlatformName != "cf-clean" {
+			t.Fatalf("unexpected rule view: %+v", view)
+		}
+		if !plat.View().Contains(hClean) || plat.View().Contains(hDirty) {
+			t.Fatalf("first boot view mismatch: hClean=%v hDirty=%v", plat.View().Contains(hClean), plat.View().Contains(hDirty))
+		}
+	}) {
+		return
+	}
+	if got := extruntime.OpenHandles(); got != baseline {
+		t.Fatalf("OpenHandles after first shutdown = %d, want %d", got, baseline)
+	}
+
+	if !t.Run("restart restores rule and filters platform", func(t *testing.T) {
+		app := startExtTestApp(t, envCfg)
+		handler := app.endpointManager.apiHandler
+
+		plat, ok := app.topoRuntime.pool.GetPlatform(platformID)
+		if !ok {
+			t.Fatalf("missing restored platform %s", platformID)
+		}
+		if !plat.View().Contains(hClean) || plat.View().Contains(hDirty) {
+			t.Fatalf("restored platform view did not enforce persisted rule: hClean=%v hDirty=%v",
+				plat.View().Contains(hClean), plat.View().Contains(hDirty))
+		}
+
+		rec := reqRule(handler, http.MethodGet, "/api/v1/ext/platform-quality-rules/"+platformID, envCfg.AdminToken, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET restored rule status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var view platquality.RuleView
+		if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+			t.Fatalf("decode GET rule response: %v", err)
+		}
+		if view.MinScore == nil || *view.MinScore != 60 || view.RoutableNodeCount != 1 {
+			t.Fatalf("unexpected restored rule view: %+v", view)
+		}
+	}) {
+		return
+	}
+	if got := extruntime.OpenHandles(); got != baseline {
+		t.Fatalf("OpenHandles after restart shutdown = %d, want %d", got, baseline)
+	}
+
+	db := openExtTestStateReadOnly(t, envCfg.StateDir)
+	assertExtStartupMigration(t, db, "ext_platquality_schema_migrations", 1)
+	assertExtStartupMigration(t, db, "schema_migrations", 10)
 }

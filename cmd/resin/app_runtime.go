@@ -18,6 +18,7 @@ import (
 	"github.com/Resinat/Resin/internal/config"
 	"github.com/Resinat/Resin/internal/ext/ipquality/wiring"
 	pinportwiring "github.com/Resinat/Resin/internal/ext/pinport/wiring"
+	"github.com/Resinat/Resin/internal/ext/platquality"
 	"github.com/Resinat/Resin/internal/geoip"
 	"github.com/Resinat/Resin/internal/metrics"
 	"github.com/Resinat/Resin/internal/netutil"
@@ -45,6 +46,7 @@ type resinApp struct {
 	transportPool   *proxy.OutboundTransportPool
 	ext             *wiring.Runtime
 	pinport         *pinportwiring.Runtime
+	platquality     *platquality.Service
 }
 
 func run() error {
@@ -415,6 +417,15 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine, qualityOpts wi
 	if err != nil {
 		return fmt.Errorf("pinport runtime: %w", err)
 	}
+	a.platquality, err = platquality.Start(
+		extConfig.StateDB(),
+		a.topoRuntime.pool,
+		a.ext.Ext().Registry,
+		a.ext.SetOnRecordUpdated,
+	)
+	if err != nil {
+		return fmt.Errorf("platform quality runtime: %w", err)
+	}
 
 	apiSrv := api.NewServerWithAddress(
 		a.envCfg.ListenAddress,
@@ -586,6 +597,7 @@ func (a *resinApp) shutdown(ctx context.Context) {
 	if err := a.pinport.Close(); err != nil {
 		log.Printf("Pinport runtime close error: %v", err)
 	}
+	a.platquality.Close()
 	if err := a.ext.Close(); err != nil {
 		log.Printf("Extension runtime close error: %v", err)
 	}

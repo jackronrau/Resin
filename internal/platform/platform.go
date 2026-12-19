@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"regexp"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Resinat/Resin/internal/node"
 )
@@ -23,6 +24,10 @@ type PoolRangeFunc func(fn func(node.Hash, *node.NodeEntry) bool)
 // GetEntryFunc retrieves a node entry from the global pool by hash.
 type GetEntryFunc func(node.Hash) (*node.NodeEntry, bool)
 
+// EgressFilterFunc decides whether a node with egressIP is eligible for platformID.
+// Implementations must be safe for concurrent calls and avoid blocking I/O.
+type EgressFilterFunc func(platformID string, egressIP netip.Addr) bool
+
 // Platform represents a routing platform with its filtered routable view.
 type Platform struct {
 	ID   string
@@ -41,10 +46,22 @@ type Platform struct {
 	AllocationPolicy                 AllocationPolicy
 	PassiveCircuitBreakerDisabled    bool
 
+	// Optional extension egress filter (e.g. IP quality rules).
+	egressFilter atomic.Pointer[EgressFilterFunc]
+
 	// Routable view & its lock.
 	// viewMu serializes both FullRebuild and NotifyDirty.
 	view   *RoutableView
 	viewMu sync.Mutex
+}
+
+// SetEgressFilter installs or clears an optional egress filter predicate.
+func (p *Platform) SetEgressFilter(fn EgressFilterFunc) {
+	if fn == nil {
+		p.egressFilter.Store(nil)
+		return
+	}
+	p.egressFilter.Store(&fn)
 }
 
 // NewPlatform creates a Platform with an empty routable view.
@@ -145,6 +162,13 @@ func (p *Platform) evaluateNode(
 	if len(p.RegionFilters) > 0 {
 		region := entry.GetRegion(geoLookup)
 		if !MatchRegionFilter(region, p.RegionFilters) {
+			return false
+		}
+	}
+
+	// 4.5. Optional extension egress filter (e.g. IP quality rules).
+	if fn := p.egressFilter.Load(); fn != nil && *fn != nil {
+		if !(*fn)(p.ID, egressIP) {
 			return false
 		}
 	}

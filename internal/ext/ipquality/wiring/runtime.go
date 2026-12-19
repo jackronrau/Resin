@@ -76,6 +76,15 @@ func (r *Runtime) Ext() *extruntime.Runtime {
 	return r.ext
 }
 
+// SetOnRecordUpdated registers or clears a callback invoked whenever an IP
+// quality check persists a record.
+func (r *Runtime) SetOnRecordUpdated(fn func(netip.Addr, store.Record)) {
+	if r == nil || r.service == nil {
+		return
+	}
+	r.service.SetOnRecordUpdated(fn)
+}
+
 // Start applies the current settings, starts workers and seeds the queue with
 // the restored topology. Call it after bootstrap and before serving the API.
 func (r *Runtime) Start() {
